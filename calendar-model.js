@@ -75,6 +75,7 @@ const hex = color => typeof color === "string" && /^#[\da-f]{6}$/i.test(color);
 
 export function eventColor(event, calendar, colors) {
   return [
+    event.labelColor,
     colors?.event?.[event.colorId]?.background,
     calendar.backgroundColor,
     colors?.calendar?.[calendar.colorId]?.background,

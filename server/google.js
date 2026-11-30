@@ -119,9 +119,19 @@ export function googleClient(config, fetcher = fetch, now = Date.now) {
       fields: "nextPageToken,items(id,summary,summaryOverride,colorId,backgroundColor,primary,selected,accessRole)",
     }, refresh),
     colors: refresh => pages("colors", {}, refresh, false),
-    events: (refresh, id, start, end) => pages(`calendars/${encodeURIComponent(id)}/events`, {
-      maxResults: "2500", timeMin: start, timeMax: end, singleEvents: "true", showDeleted: "false",
-      fields: "nextPageToken,items(id,summary,start,end,status,colorId,attendees(self,responseStatus),location,description,htmlLink)",
-    }, refresh),
+    async events(refresh, id, start, end) {
+      const path = `calendars/${encodeURIComponent(id)}`;
+      const events = await pages(path + "/events", {
+        maxResults: "2500", timeMin: start, timeMax: end, singleEvents: "true", showDeleted: "false",
+        fields: "nextPageToken,items(id,summary,start,end,status,colorId,eventLabelId,attendees(self,responseStatus),location,description,htmlLink)",
+      }, refresh);
+      if (!events.some(event => event.eventLabelId)) return events;
+
+      const calendar = await pages(path, {
+        fields: "labelProperties(eventLabels(id,backgroundColor))",
+      }, refresh, false);
+      const labels = new Map(calendar.labelProperties?.eventLabels?.map(label => [label.id, label.backgroundColor]));
+      return events.map(event => ({ ...event, labelColor: labels.get(event.eventLabelId) }));
+    },
   };
 }

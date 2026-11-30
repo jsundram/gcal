@@ -107,7 +107,7 @@ try {
   const testPage = await live.newPage();
   await testPage.clock.setFixedTime(new Date("2026-11-30T14:30:00-05:00"));
   const calendar = { id: "mock", summary: "Test", selected: true, backgroundColor: "#ed4030" };
-  const colors = { event: { 1: { background: "#b9a5ef" } } };
+  const colors = { event: { 1: { background: "#55a899" } } };
   await live.route("https://mini.tail8b0808.ts.net:9443/**", route => {
     const path = new URL(route.request().url()).pathname;
     const headers = { "Access-Control-Allow-Origin": "http://127.0.0.1:" + port };
@@ -116,7 +116,7 @@ try {
       id: "example", calendarId: "mock", summary: "9am? Example calendar appointment",
       start: { date: "2026-11-30" }, end: { date: "2026-12-01" }, description: "<img src=z onerror=alert(1)>",
     }, {
-      id: "override", calendarId: "mock", colorId: "1", summary: "Explicit event color",
+      id: "override", calendarId: "mock", colorId: "1", labelColor: "#b9a5ef", summary: "Explicit event color",
       start: { dateTime: "2026-11-30T13:00:00-05:00" }, end: { dateTime: "2026-11-30T14:00:00-05:00" },
     }] }, headers });
     if (path === "/auth/logout") return route.fulfill({ json: { connected: false }, headers });

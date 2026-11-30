@@ -75,6 +75,28 @@ test("parallel Calendar reads share refresh, follow pagination and renew expired
   await assert.rejects(client.calendars("refresh"), { message: "reconnect", status: 401 });
 });
 
+test("event color labels resolve against their own calendar after pagination", async () => {
+  const requests = [];
+  const client = googleClient(config, async url => {
+    if (String(url).endsWith("/token")) return Response.json({ access_token: "access", expires_in: 3600 });
+    requests.push(url);
+    if (!url.pathname.endsWith("/events")) {
+      const color = url.pathname.endsWith("/primary") ? "#e6b926" : "#159388";
+      return Response.json({ labelProperties: { eventLabels: [{ id: "label", backgroundColor: color }] } });
+    }
+    assert.match(url.searchParams.get("fields"), /colorId,eventLabelId/);
+    if (!url.searchParams.has("pageToken")) return Response.json({ items: [{ id: "legacy", colorId: "1" }], nextPageToken: "next" });
+    return Response.json({ items: [{ id: "custom", eventLabelId: "label" }, { id: "missing", eventLabelId: "removed" }] });
+  });
+  const first = await client.events("refresh", "primary", "start", "end");
+  const second = await client.events("refresh", "other", "start", "end");
+  assert.deepEqual(first.map(event => event.labelColor), [undefined, "#e6b926", undefined]);
+  assert.deepEqual(second.map(event => event.labelColor), [undefined, "#159388", undefined]);
+  assert.equal(first[0].colorId, "1");
+  assert.deepEqual(requests.filter(url => !url.pathname.endsWith("/events")).map(url => url.searchParams.get("fields")),
+    Array(2).fill("labelProperties(eventLabels(id,backgroundColor))"));
+});
+
 test("date API bounds reject malformed dates and cap range, including DST windows", () => {
   const q = (start, end) => new URLSearchParams({ start, end });
   assert.deepEqual(dateBounds(q("2026-03-02T05:00:00.000Z", "2026-03-09T04:00:00.000Z")), [
