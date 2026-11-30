@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="description" content="How gcal accesses and stores Google Calendar data.">
+  <meta name="color-scheme" content="light dark">
+  <title>Privacy policy · gcal</title>
+  <link rel="canonical" href="https://jsundram.github.io/gcal/privacy.html">
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<main class="privacy-policy">
+  <p><a href="./">← Back to gcal</a></p>
+  <h1>gcal privacy policy</h1>
+  <p class="privacy-date">Effective November 30, 2026</p>
+  <p>gcal is a personal, read-only calendar viewer for a single account. Its public GitHub Pages site serves the application and a synthetic sample calendar. The owner’s calendar is available only after authorization, through a private Tailscale connection.</p>
+
+  <h2>What gcal accesses</h2>
+  <p>When the owner connects Google, gcal uses the verified email address and Google account identifier to confirm the authorized account. With read-only Google Calendar access, gcal reads the calendar list, color settings and events for the enabled calendars and requested dates. Event data can include titles, times, attendance status, locations, descriptions and links. gcal uses this data to display the calendar and make previously viewed dates available offline.</p>
+
+  <h2>Where data is stored</h2>
+  <p>The owner’s Mac mini stores Google refresh credentials and app session records in a private directory. The API retrieves events from Google as requested. Each connected browser or installed app keeps local preferences and cached calendar data on that device. The app removes cached calendar records older than 90 days during successful cache updates. The public site contains only application files and synthetic data.</p>
+
+  <h2>Sharing and use</h2>
+  <p>gcal uses Google account and calendar data to provide the personal calendar viewer. It does not sell or share that data with advertisers, and it does not use analytics. gcal’s use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements.</p>
+
+  <h2>Disconnect and delete</h2>
+  <p>Log out from gcal settings to clear the device’s calendar cache and preferences. Disconnect Google from gcal settings to revoke the Google grant, remove the server’s saved credentials and end all gcal sessions. To remove offline data from another connected device before it next reaches the API, log out there or clear its local site data. You can also manage the authorization in <a href="https://myaccount.google.com/connections">Google Account connections</a>.</p>
+</main>
+</body>
+</html>

@@ -2,7 +2,7 @@
 
 A read-only Google Calendar PWA for iPhone. The week is a full-width matrix with seven day rows and AM, PM, and EVE columns. Tap an event for its complete details, or use D / W / M to change views.
 
-**[Open gcal](https://jsundram.github.io/gcal/)** · **[Visual reference](docs/visual-reference.md)**
+**[Open gcal](https://jsundram.github.io/gcal/)** · **[Visual reference](docs/visual-reference.md)** · **[Privacy policy](https://jsundram.github.io/gcal/privacy.html)**
 
 ## Install
 
@@ -11,9 +11,10 @@ On the iPhone, connect Tailscale and open gcal in Safari. Use **Share → Add to
 ## Google OAuth setup
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Calendar API**. Configure Google Auth Platform with an **Internal** audience if your Workspace supports it, or an **External** audience in **Production** for this single-owner app. External **Testing** issues seven-day refresh tokens for Calendar scopes. Check the publishing status before relying on long-lived access. [Google OAuth token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
-2. Create a **Web application** OAuth client. Set its authorized redirect URI to `https://mini.tail8b0808.ts.net:9443/auth/callback` exactly, including the port. gcal uses a server-side flow and requires no Google JavaScript origin.
-3. On the mini, copy the client ID and secret and the permitted Google account email into `~/Library/Application Support/gcal/gcal.env`. Keep that file readable only by the service owner (`chmod 600`). Restart the LaunchAgent with `launchctl kickstart -k "gui/$(id -u)/com.jsundram.gcal"`.
-4. Check [API health from the tailnet](https://mini.tail8b0808.ts.net:9443/health) for `"configured":true`. Connect from gcal and use the configured Google account. The app requests Calendar read-only access and the verified Google account identity.
+2. On the Branding page, use `https://jsundram.github.io/gcal/` for the homepage and `https://jsundram.github.io/gcal/privacy.html` for the privacy policy. Add `jsundram.github.io` as their authorized domain.
+3. Create a **Web application** OAuth client. Set its authorized redirect URI to `https://mini.tail8b0808.ts.net:9443/auth/callback` exactly, including the port. gcal uses a server-side flow and requires no Google JavaScript origin.
+4. On the mini, copy the client ID and secret and the permitted Google account email into `~/Library/Application Support/gcal/gcal.env`. Keep that file readable only by the service owner (`chmod 600`). Restart the LaunchAgent with `launchctl kickstart -k "gui/$(id -u)/com.jsundram.gcal"`.
+5. Check [API health from the tailnet](https://mini.tail8b0808.ts.net:9443/health) for `"configured":true`. Connect from gcal and use the configured Google account. The app requests Calendar read-only access and the verified Google account identity.
 
 | Variable | Purpose |
 | --- | --- |

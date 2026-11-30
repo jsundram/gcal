@@ -30,7 +30,7 @@
 // Get one wrong and the failure is a blank white screen offline, a lost offline copy, or a stale
 // one that never updates. The seven review rounds behind this design: #7.
 
-const V = "gcal-v1";   // <-- BUMP ON EVERY SHELL CHANGE (rename the stem freely; keep the digits)
+const V = "gcal-v2";   // <-- BUMP ON EVERY SHELL CHANGE (rename the stem freely; keep the digits)
 
 // "gcal-v" — the stem shared by every cache generation. app.js's VER_PREFIX must match it, and the
 // NUMERIC TAIL is load-bearing: it is what makes the collect below DIRECTIONAL (delete strictly
@@ -47,7 +47,7 @@ function verNum(name) {
 }
 
 const SHELL = [
-  "./", "./index.html", "./styles.css",
+  "./", "./index.html", "./privacy.html", "./styles.css",
   "./app.js", "./pwa.js", "./theme.js", "./pullToRefresh.js", "./installHint.js",
   "./calendar-model.js", "./calendar-cache.js", "./calendar-api.js", "./calendar-view.js", "./demo.js",
   "./manifest.json",
