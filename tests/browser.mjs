@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { once } from "node:events";
+import { join } from "node:path";
+
+const { chromium } = await import(process.env.GCAL_PLAYWRIGHT || "playwright-core");
+const output = process.env.GCAL_SCREENSHOTS || "docs";
+const chrome = process.env.GCAL_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const port = 8395;
+const root = `http://127.0.0.1:${port}/`;
+const server = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1"], { stdio: "ignore" });
+let browser;
+try {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    if (await fetch(root).then(result => result.ok).catch(() => false)) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  browser = await chromium.launch({ executablePath: chrome, headless: true });
+  await mkdir(output, { recursive: true });
+  for (const [width, height] of [[375, 812], [390, 844], [402, 874], [430, 932], [820, 1180], [1366, 900]]) {
+    for (const colorScheme of ["light", "dark"]) {
+      const context = await browser.newContext({
+        viewport: { width, height }, colorScheme, timezoneId: "America/New_York", hasTouch: width < 900, locale: "en-US",
+      });
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      await page.clock.setFixedTime(new Date("2026-11-30T14:30:00-05:00"));
+      await page.goto(root + "?demo=typical");
+      await page.waitForSelector(".week-row .event");
+      const metrics = await page.evaluate(() => {
+        const scroller = document.querySelector(".scroll");
+        return {
+          content: scroller.scrollHeight, height: scroller.clientHeight,
+          right: document.querySelector(".cells").getBoundingClientRect().right,
+          width: scroller.clientWidth, scrollWidth: scroller.scrollWidth,
+          rows: document.querySelectorAll(".week-row").length,
+          events: document.querySelectorAll(".event").length,
+          paintedHeight: document.querySelector(".matrix").offsetHeight,
+          strandedTimes: [...document.querySelectorAll(".event-time")].filter(time => {
+            const range = document.createRange();
+            range.setStart(time.nextSibling, 1);
+            range.setEnd(time.nextSibling, 2);
+            return Math.abs(range.getBoundingClientRect().top - time.getBoundingClientRect().top) > 5;
+          }).length,
+          elapsed: performance.now(),
+        };
+      });
+      assert.equal(metrics.rows, 7);
+      assert.equal(metrics.right, width);
+      assert.equal(metrics.width, metrics.scrollWidth);
+      assert.equal(metrics.strandedTimes, 0, JSON.stringify(metrics));
+      assert.ok(metrics.content <= metrics.height, JSON.stringify(metrics));
+      assert.ok(metrics.events >= 20 && metrics.events <= 30);
+      assert.deepEqual(errors, []);
+      console.log(`${width}×${height} ${colorScheme}: ${metrics.events} cards, ${metrics.paintedHeight}px matrix within ${metrics.height}px scroll area, paint check ${Math.round(metrics.elapsed)} ms`);
+      await page.screenshot({ path: join(output, `week-${width}-${colorScheme}.png`) });
+      if (width === 402 && colorScheme === "light") {
+        const title = await page.locator("h1").textContent();
+        await page.getByRole("button", { name: "Next week" }).click();
+        assert.notEqual(await page.locator("h1").textContent(), title);
+        await page.getByRole("button", { name: "Today" }).click();
+        assert.equal(await page.locator("h1").textContent(), title);
+        await page.locator(".event").first().click();
+        assert.match(await page.locator("#detail-title").textContent(), /chamber music program/);
+        await page.getByRole("button", { name: "Close event details" }).click();
+        await page.getByRole("button", { name: "Monday, November 30, 2026" }).click();
+        await page.waitForSelector(".agenda .event");
+        await page.screenshot({ path: join(output, "day-402-light.png") });
+        await page.getByRole("button", { name: "Month", exact: true }).click();
+        await page.waitForSelector(".month");
+        await page.screenshot({ path: join(output, "month-402-light.png") });
+        await page.getByRole("button", { name: "Week", exact: true }).click();
+        await page.waitForFunction(() => navigator.serviceWorker.controller);
+        await context.setOffline(true);
+        await page.reload();
+        await page.waitForSelector(".week-row .event");
+        assert.deepEqual(errors, []);
+      }
+      await context.close();
+    }
+  }
+
+  const context = await browser.newContext({
+    viewport: { width: 402, height: 874 }, timezoneId: "America/New_York", hasTouch: true, locale: "en-US",
+  });
+  const page = await context.newPage();
+  await page.clock.setFixedTime(new Date("2026-11-30T14:30:00-05:00"));
+  await page.goto(root + "?demo=empty");
+  await page.waitForSelector(".event");
+  assert.equal(await page.locator(".event").count(), 1);
+  assert.ok(await page.locator(".event-text").evaluate(el => el.clientHeight === el.scrollHeight && el.clientHeight > 32));
+  await page.screenshot({ path: join(output, "week-402-empty.png") });
+  await page.goto(root + "?demo=busy");
+  await page.waitForSelector(".event");
+  assert.ok(await page.locator(".event").count() >= 45);
+  assert.ok(await page.locator(".event-text").evaluateAll(nodes => nodes.some(el => el.scrollHeight > el.clientHeight)));
+  assert.ok(await page.locator(".scroll").evaluate(el => el.scrollHeight > el.clientHeight));
+  await page.locator(".scroll").evaluate(el => el.scrollTop = el.scrollHeight);
+  assert.ok(await page.getByRole("button", { name: "Week", exact: true }).evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+  await page.locator(".scroll").evaluate(el => el.scrollTop = 0);
+  await page.screenshot({ path: join(output, "week-402-busy.png") });
+  await context.close();
+
+  const live = await browser.newContext({ viewport: { width: 402, height: 874 }, timezoneId: "America/New_York" });
+  const testPage = await live.newPage();
+  await testPage.clock.setFixedTime(new Date("2026-11-30T14:30:00-05:00"));
+  const calendar = { id: "mock", summary: "Test", selected: true, backgroundColor: "#ab493e" };
+  await live.route("https://mini.tail8b0808.ts.net:9443/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const headers = { "Access-Control-Allow-Origin": "http://127.0.0.1:" + port };
+    if (path === "/api/calendars") return route.fulfill({ json: { calendars: [calendar], colors: {} }, headers });
+    if (path === "/api/events") return route.fulfill({ json: { events: [{
+      id: "example", calendarId: "mock", summary: "9am? Example calendar appointment",
+      start: { date: "2026-11-30" }, end: { date: "2026-12-01" }, description: "<img src=z onerror=alert(1)>",
+    }] }, headers });
+    if (path === "/auth/logout") return route.fulfill({ json: { connected: false }, headers });
+    return route.abort();
+  });
+  await live.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) {
+      localStorage.setItem("gcal-session", JSON.stringify("a".repeat(64)));
+      sessionStorage.setItem("seeded", "yes");
+    }
+  });
+  await testPage.goto(root);
+  await testPage.waitForSelector(".event");
+  await testPage.locator(".event").click();
+  assert.equal(await testPage.locator(".description").textContent(), "<img src=z onerror=alert(1)>");
+  assert.equal(await testPage.locator(".description img").count(), 0);
+  await testPage.getByRole("button", { name: "Close event details" }).click();
+  await testPage.waitForFunction(() => navigator.serviceWorker.controller);
+  await testPage.waitForFunction(async () => {
+    const cache = await import("./calendar-cache.js");
+    return (await cache.read(["2026-11-23", "2026-11-30", "2026-12-07"])).every(Boolean);
+  });
+  await live.unroute("https://mini.tail8b0808.ts.net:9443/**");
+  await live.setOffline(true);
+  await testPage.reload();
+  await testPage.waitForSelector(".event");
+  console.log(`Cached calendar card visible offline within ${Math.round(await testPage.evaluate(() => performance.now()))} ms`);
+  const currentWeek = await testPage.locator("h1").textContent();
+  const navigationStart = await testPage.evaluate(() => performance.now());
+  await testPage.getByRole("button", { name: "Previous week" }).click();
+  await testPage.waitForFunction(title => document.querySelector("h1").textContent !== title
+    && document.querySelector("#status").textContent.includes("updated"), currentWeek);
+  const navigationMs = await testPage.evaluate(start => performance.now() - start, navigationStart);
+  console.log(`Cached adjacent-week navigation completed in ${Math.round(navigationMs)} ms`);
+  await testPage.getByRole("button", { name: "Today" }).click();
+  await testPage.waitForSelector(".event");
+  await live.setOffline(false);
+  await live.route("https://mini.tail8b0808.ts.net:9443/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const headers = { "Access-Control-Allow-Origin": "http://127.0.0.1:" + port };
+    return route.fulfill({ json: path === "/api/calendars" ? { calendars: [calendar], colors: {} } : { events: [] }, headers });
+  });
+  await testPage.reload();
+  await testPage.waitForFunction(() => document.querySelector(".matrix") && !document.querySelector(".event") && !document.querySelector("#status").textContent);
+  const cached = await testPage.evaluate(async () => (await (await import("./calendar-cache.js")).read(["2026-11-30"]))[0]);
+  assert.equal(cached.events.length, 0);
+  await testPage.getByRole("button", { name: "Settings" }).click();
+  await testPage.getByRole("button", { name: "Log out" }).click();
+  await testPage.waitForFunction(() => !localStorage.getItem("gcal-session"));
+  const remaining = await testPage.evaluate(async () => (await (await import("./calendar-cache.js")).read(["2026-11-30", "info"])));
+  assert.ok(remaining.every(item => item === undefined));
+  console.log("Offline launch, replacement of deleted data, safe event text, and logout cache clearing passed.");
+  await live.close();
+} finally {
+  await browser?.close();
+  if (server.exitCode === null && server.kill()) await once(server, "exit");
+}

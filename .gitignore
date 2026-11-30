@@ -1,0 +1,13 @@
+.DS_Store
+PROMPT.md
+calendar-design-references/
+calendar-design-references.zip
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+__pycache__/
+*.env
+credentials.json
+client_secret*.json

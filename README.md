@@ -1,0 +1,51 @@
+# gcal
+
+A read-only Google Calendar PWA for iPhone. The week is a full-width matrix with seven day rows and AM, PM, and EVE columns. Tap an event for its complete details, or use D / W / M to change views.
+
+**[Open gcal](https://jsundram.github.io/gcal/)** · **[Visual reference](docs/visual-reference.md)**
+
+## Install
+
+On the iPhone, connect Tailscale and open gcal in Safari. Use **Share → Add to Home Screen** and launch gcal from its icon. Tap **Connect Google**, open **Authorize in browser**, and return to the Home Screen app after authorizing. The app picks up the authorization when it resumes. Before connecting, gcal displays a labeled sample calendar.
+
+## Google OAuth setup
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Calendar API**. Configure Google Auth Platform with an **Internal** audience if your Workspace supports it, or an **External** audience in **Production** for this single-owner app. External **Testing** issues seven-day refresh tokens for Calendar scopes. Check the publishing status before relying on long-lived access. [Google OAuth token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
+2. Create a **Web application** OAuth client. Set its authorized redirect URI to `https://mini.tail8b0808.ts.net:9443/auth/callback` exactly, including the port. gcal uses a server-side flow and requires no Google JavaScript origin.
+3. On the mini, copy the client ID and secret and the permitted Google account email into `~/Library/Application Support/gcal/gcal.env`. Keep that file readable only by the service owner (`chmod 600`). Restart the LaunchAgent with `launchctl kickstart -k "gui/$(id -u)/com.jsundram.gcal"`.
+4. Check [API health from the tailnet](https://mini.tail8b0808.ts.net:9443/health) for `"configured":true`. Connect from gcal and use the configured Google account. The app requests Calendar read-only access and the verified Google account identity.
+
+| Variable | Purpose |
+| --- | --- |
+| `GCAL_OWNER_EMAIL` | Exact Google account email authorized to connect |
+| `GCAL_CLIENT_ID`, `GCAL_CLIENT_SECRET` | Web OAuth client credentials |
+| `GCAL_REDIRECT_URI` | Exact registered HTTPS callback, default shown above |
+| `GCAL_FRONTEND_ORIGIN` | Allowed browser origin, defaults to `https://jsundram.github.io` |
+| `GCAL_PORT` | Loopback HTTP port, defaults to `8795` |
+| `GCAL_STATE_DIR` | Optional credential directory override, defaults to `~/Library/Application Support/gcal` |
+
+If Google revokes or expires the refresh token, open **Settings → Reconnect Google**. **Log out** clears this device’s private cache and invalidates its session when the API is reachable. **Disconnect Google** revokes the Google grant and invalidates all gcal sessions. Devices connected at the time can clear their local data as soon as they next receive the invalid-session response. To review or revoke the grant directly, use [Google Account connections](https://myaccount.google.com/connections).
+
+## Deploy and develop
+
+GitHub Pages publishes the static app through `.github/workflows/pages.yml`. The staging script allowlists the browser files and generated assets. The design inputs in the working directory are private. The screenshots and calendar events committed here are synthetic.
+
+The Mac mini runs a Node service on `127.0.0.1:8795`, with Tailscale Serve forwarding private HTTPS on port `9443`. From a checkout on the mini, run `bash deploy/install-mini.sh` under the logged-in service account. The script installs or updates the dedicated LaunchAgent and preserves its OAuth configuration. To check the setup, run `tailscale serve status` and `launchctl print "gui/$(id -u)/com.jsundram.gcal"`.
+
+```sh
+git config core.hooksPath .githooks
+npm run dev                         # http://127.0.0.1:8000/
+npm test                            # model, OAuth/API, install and service-worker tests
+npm install --prefix /tmp/gcal-browser playwright-core
+GCAL_PLAYWRIGHT=/tmp/gcal-browser/node_modules/playwright-core/index.mjs \
+  GCAL_SCREENSHOTS=/tmp/gcal-screenshots node tests/browser.mjs
+```
+
+The browser suite uses local Chrome on macOS. Set `GCAL_CHROME` to another Chrome or Chromium executable. It checks all six viewport sizes, theme variants, width and wrapping, D / W / M, event details, offline launch, deletion replacement, and logout cleanup. For local fixture URLs use `?demo=typical`, `?demo=empty`, or `?demo=busy`. OAuth integration tests use fabricated identities and a mocked Google API. The live OAuth flow and Home Screen install need a check on the owner’s iPhone.
+
+## Design and architecture
+
+- gcal uses vanilla HTML, CSS, and JavaScript from [pwa-starter](https://github.com/jsundram/pwa-starter/tree/7774b18). It retains the install hint, theme and safe-area handling, standalone pull-to-refresh, icon scripts, cache repair, version guard, and update notification. Bump the numeric version in both `sw.js` and `app.js` when editing precached files. Analytics is disabled.
+- GitHub Pages keeps the installable shell public and available independently of the mini. The read-only API stays in the tailnet. Interactive OAuth uses an HTTP-only, Secure, SameSite=Lax state cookie, OAuth state, and PKCE. The installed app claims the authorization with a device secret, then sends an opaque app session to the API. This allows Safari to handle sign-in while the installed app keeps its own storage. The mini keeps Google tokens server-side.
+- IndexedDB stores fetched days separately from the service worker’s shell. A complete successful fetch replaces each day in the requested window, including empty days. The app prefetches the neighboring weeks and refreshes foreground data every five minutes. API failures preserve earlier results and show availability or freshness.
+- The device time zone determines timed events’ day and band. Explicit time prefixes such as `730pm` or `5? pm` convert single-day all-day entries into inferred times with no duration. For timed events, a matching prefix is removed from the display title. All-day dates use Google’s exclusive end date. Events continuing past midnight receive a subsequent-day indicator. A timed event occupies its starting band even if it extends into another band.

@@ -1,0 +1,187 @@
+:root {
+  color-scheme: light;
+  --paper:#faf9f6; --ink:#202629; --muted:#5b666b; --line:#d6dad7;
+  --band:#edefeb; --empty:#f3f4f0; --today:#e7eff5; --accent:#255b87;
+  --card:var(--paper); --radius:7px; --maxw:440px;
+  --event-mix:18%; --accent-ink:65%; --event-base:white;
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --paper:#1b1e20; --ink:#eff2ef; --muted:#adb7b8; --line:#383f40;
+  --band:#252a2b; --empty:#202425; --today:#243640; --accent:#a4c8e9;
+  --event-mix:27%; --accent-ink:52%; --event-base:#1b1e20;
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme:dark;
+    --paper:#1b1e20; --ink:#eff2ef; --muted:#adb7b8; --line:#383f40;
+    --band:#252a2b; --empty:#202425; --today:#243640; --accent:#a4c8e9;
+    --event-mix:27%; --accent-ink:52%; --event-base:#1b1e20;
+  }
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html,body { margin:0; background:var(--paper); color:var(--ink); }
+button,select { color:inherit; font:inherit; }
+button { border:0; padding:0; background:none; cursor:pointer; }
+a { color:var(--accent); }
+:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.shell {
+  display:flex; flex-direction:column; height:100vh; height:100dvh;
+  padding-top:env(safe-area-inset-top);
+  padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);
+}
+.header {
+  display:flex; align-items:center; justify-content:space-between; gap:2px;
+  padding:5px 4px 7px 6px; min-height:50px; border-bottom:1px solid var(--line);
+}
+.heading { min-width:0; }
+#period {
+  margin:0; text-transform:uppercase; color:var(--muted); letter-spacing:.045em;
+  font-size:10px; font-weight:720; line-height:1.2;
+}
+h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; letter-spacing:-.042em; }
+.arrows { display:flex; align-items:center; flex-shrink:0; }
+.arrows button { display:grid; place-items:center; min-width:31px; min-height:40px; font-size:23px; }
+.arrows #today { font-size:12px; font-weight:700; min-width:40px; }
+.arrows #settings-button { color:var(--muted); }
+.scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior-y:contain; touch-action:pan-y pinch-zoom; }
+.matrix { --lines:2; --label:34px; --minimum:42px; }
+.matrix.tight { --minimum:33px; }
+.matrix-head,.week-row { display:grid; grid-template-columns:var(--label) minmax(0,1fr); }
+.matrix-head { grid-template-columns:var(--label) repeat(3,minmax(0,1fr)); }
+.band {
+  min-width:0; background:var(--band); font-size:11px; font-weight:750; line-height:1.1;
+  padding:4px 3px; border-bottom:1px solid var(--line); border-right:1px solid var(--line);
+}
+.band:last-child { border-right:0; }
+.band-hours { display:block; color:var(--muted); font-size:9px; font-weight:550; margin-top:2px; }
+.week-row { border-bottom:1px solid var(--line); min-height:var(--minimum); }
+.day-label {
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding:5px 0 3px;
+  border-right:1px solid var(--line); font-weight:750;
+}
+.dow { font-size:9px; line-height:1.1; text-transform:uppercase; }
+.day-number { font-size:20px; line-height:1.04; letter-spacing:-.045em; }
+.current { background:var(--today); color:var(--accent); }
+.schedule { display:flex; flex-direction:column; min-width:0; }
+.today-row .schedule { background:color-mix(in srgb, var(--today) 35%, var(--paper)); }
+.cells { flex:1; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); }
+.cell,.all-day {
+  min-width:0; display:flex; flex-direction:column; gap:2px; padding:2px 2px 2px 1px;
+}
+.cell { border-right:1px solid var(--line); }
+.cell:last-child { padding-right:0; border-right:0; }
+.cell.empty { background:var(--empty); }
+.today-row .cell.empty { background:color-mix(in srgb, var(--empty) 75%, var(--today)); }
+.all-day { padding:2px 0 0 1px; }
+.event {
+  --event-accent:color-mix(in srgb, var(--event-color), var(--ink) var(--accent-ink));
+  display:block; width:100%; text-align:left; border-left:3px solid var(--event-color); border-radius:2px;
+  background:color-mix(in srgb, var(--event-color) var(--event-mix), var(--event-base));
+  padding:2px 2px 2px 3px; min-height:20px;
+  font-size:13px; line-height:16px; font-weight:650; letter-spacing:-.01em;
+}
+.event:focus-visible { outline-offset:-2px; }
+.event-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--lines, initial); overflow:hidden; overflow-wrap:anywhere; }
+.event-time { color:var(--event-accent); font-size:11.5px; font-weight:780; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.all-day .event-time { text-transform:uppercase; font-size:10px; }
+.status-row { display:flex; align-items:center; gap:8px; min-height:29px; padding:2px 6px; }
+#status { color:var(--muted); font-size:11px; margin:0; }
+#connect { margin-left:auto; color:var(--accent); white-space:nowrap; font-size:12px; font-weight:700; min-height:30px; }
+.footer { position:relative; padding:5px 0 max(5px,env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
+.views { display:flex; width:max-content; margin:auto; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+.views button { width:51px; min-height:34px; font-size:14px; font-weight:750; }
+.views button + button { border-left:1px solid var(--line); }
+.views button[aria-pressed="true"] { background:var(--ink); color:var(--paper); }
+.ver { position:absolute; top:7px; right:6px; color:var(--accent); font-size:11px; text-decoration:underline; }
+.agenda { padding:0 4px 4px; }
+.agenda-band { display:grid; gap:2px; }
+.agenda-band h2 { color:var(--muted); font-size:12px; margin:7px 0 2px; }
+.agenda .event { padding:5px; font-size:15px; line-height:19px; }
+.agenda .event-text { display:block; }
+.agenda .event-time,.event-meta { font-size:12px; }
+.event-meta { display:block; color:var(--muted); }
+.empty-agenda { margin:12px 4px; font-size:13px; color:var(--muted); }
+.month { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+.month .band { text-align:center; }
+.month-date {
+  border-bottom:1px solid var(--line); border-right:1px solid var(--line);
+  display:flex; flex-direction:column; align-items:flex-start; padding:4px; min-height:56px;
+  font-size:13px; font-weight:650;
+}
+.month-date:nth-child(7n) { border-right:0; }
+.outside { color:var(--muted); opacity:.7; }
+.dots { display:flex; align-items:center; gap:3px; flex-wrap:wrap; margin-top:4px; }
+.dots i { width:5px; height:5px; border-radius:50%; }
+.dot-more { font-size:9px; color:var(--muted); }
+dialog {
+  position:fixed; width:min(440px, calc(100% - 16px)); max-width:100%; max-height:85dvh;
+  padding:15px; border:1px solid var(--line); border-radius:8px; background:var(--paper);
+  color:var(--ink); overflow:auto; overflow-wrap:anywhere;
+}
+dialog::backdrop { background:#0c151965; }
+.dialog-nav { float:right; margin:-7px -7px 1px 4px; }
+.dialog-nav button { font-size:25px; width:38px; height:38px; }
+dialog h2 { margin:0 0 10px; font-size:19px; line-height:1.2; }
+dialog h3 { margin:13px 0 4px; font-size:14px; }
+dialog p,dialog label,dialog a,dialog select { font-size:13px; }
+dialog p { margin:6px 0; }
+.calendar-tag { display:inline-block; border-left:3px solid var(--event-color); padding-left:5px; color:var(--muted); font-size:12px; }
+.description { white-space:pre-wrap; }
+.detail-location { font-weight:650; }
+.appearance { display:flex; justify-content:space-between; align-items:center; min-height:34px; }
+fieldset { border:1px solid var(--line); padding:1px 6px; margin:8px 0; }
+legend { font-size:12px; padding:0 4px; }
+#calendar-options label { display:flex; gap:8px; align-items:center; min-height:32px; }
+#calendar-options input { margin:0; accent-color:var(--accent); }
+#calendar-options i { background:var(--event-color); width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+.actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.actions button,.actions a {
+  display:inline-grid; place-items:center; min-height:36px; border:1px solid var(--line);
+  border-radius:4px; padding:4px 8px; font-size:12px; font-weight:650;
+}
+@media (min-width:680px) {
+  .header { padding-inline:12px; }
+  .matrix { --label:44px; }
+  .event { font-size:14px; }
+  .status-row { padding-inline:12px; }
+}
+/* Pull-to-refresh indicator (pullToRefresh.js) — OPTIONAL, delete with the script.
+   The JS drives --ptr-y (offset) and --ptr-opacity as you pull. */
+#ptr-indicator{
+  position:fixed; top:0; left:50%; z-index:50; pointer-events:none;
+  transform:translate(-50%, calc(var(--ptr-y, 0px) - 40px));
+  opacity:var(--ptr-opacity, 0); transition:opacity .15s ease;
+}
+#ptr-indicator:not(.pulling){ transition:transform .25s ease, opacity .15s ease }   /* snap back on release */
+.ptr-spinner{
+  width:24px; height:24px; border-radius:50%;
+  border:2px solid var(--line); border-top-color:var(--accent);
+}
+#ptr-indicator.refreshing .ptr-spinner{ animation:ptr-spin .7s linear infinite }
+@keyframes ptr-spin{ to{ transform:rotate(360deg) } }
+
+/* Install hint banner (installHint.js) — OPTIONAL, delete with the script. Pinned to the bottom,
+   clear of the home indicator; the buttons keep a 44px tap target. */
+#install-hint{
+  position:fixed; z-index:60; left:50%; transform:translateX(-50%);
+  bottom:calc(12px + env(safe-area-inset-bottom)); width:min(calc(100% - 24px), var(--maxw));
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:12px 14px;
+  background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius);
+  box-shadow:0 4px 18px rgba(0,0,0,.18); animation:hint-in .25s ease-out;
+}
+#install-hint p{ flex:1 1 240px; font-size:15px }
+#install-hint small{ color:var(--muted); font-size:13px }
+#install-hint svg{ vertical-align:-3px }
+#install-hint div{ display:flex; gap:8px; margin-left:auto }
+#install-hint button{
+  min-height:44px; padding:0 14px; border-radius:999px; cursor:pointer;
+  font:500 14px/1 system-ui, sans-serif; color:var(--ink); background:transparent; border:1px solid var(--line);
+}
+/* ink-on-card, not white-on-accent: white on most accents (#2196f3 included) misses AA contrast */
+#install-hint button.primary{ background:var(--ink); border-color:var(--ink); color:var(--card) }
+#install-hint button:focus-visible{ outline:2px solid var(--accent); outline-offset:2px }
+@keyframes hint-in{ from{ opacity:0; transform:translate(-50%, 12px) } }
+@media (prefers-reduced-motion: reduce){ #install-hint{ animation:none } }

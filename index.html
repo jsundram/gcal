@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-MKChpK02VJs/UVbW02vEXv7XiTWuP9A7tNi8uOueYJo='; style-src 'self' 'unsafe-inline'; connect-src 'self' https://mini.tail8b0808.ts.net:9443; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1e20" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="gcal">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
+<link rel="icon" type="image/png" href="./assets/icon-192.png">
+<link rel="apple-touch-icon" href="./assets/icon-180.png">
+
+<title>gcal</title>
+<meta name="description" content="Your Google Calendar week at a glance.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="gcal">
+<meta property="og:title" content="gcal">
+<meta property="og:description" content="Your Google Calendar week at a glance.">
+<meta property="og:url" content="https://jsundram.github.io/gcal/">
+<meta property="og:image" content="https://jsundram.github.io/gcal/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="gcal beside a color-coded calendar matrix">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="gcal">
+<meta name="twitter:description" content="Your Google Calendar week at a glance.">
+<meta name="twitter:image" content="https://jsundram.github.io/gcal/assets/og.png">
+<link rel="canonical" href="https://jsundram.github.io/gcal/">
+<script>
+  try{ var t = localStorage.getItem("gcal-theme");
+       if(t==="light"||t==="dark") document.documentElement.setAttribute("data-theme", t); }catch(e){}
+</script>
+
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<main class="shell">
+  <header class="header">
+    <div class="heading"><p id="period"></p><h1 id="title"></h1></div>
+    <nav class="arrows" aria-label="Calendar navigation">
+      <button id="previous" type="button" aria-label="Previous week">‹</button>
+      <button id="today" type="button">Today</button>
+      <button id="next" type="button" aria-label="Next week">›</button>
+      <button id="settings-button" type="button" aria-label="Settings">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 3v6m8 0v6m-6 0v6" stroke-width="2.5"/></svg>
+      </button>
+    </nav>
+  </header>
+  <div id="scroll" class="scroll">
+    <section id="app" aria-labelledby="title"></section>
+    <div class="status-row">
+      <p id="status" role="status"></p>
+      <button id="connect" type="button" hidden>Connect Google</button>
+    </div>
+  </div>
+  <footer class="footer">
+    <nav class="views" aria-label="Calendar view">
+      <button type="button" data-mode="day" aria-label="Day" aria-pressed="false">D</button>
+      <button type="button" data-mode="week" aria-label="Week" aria-pressed="true">W</button>
+      <button type="button" data-mode="month" aria-label="Month" aria-pressed="false">M</button>
+    </nav>
+    <button id="ver" class="ver" type="button" hidden></button>
+  </footer>
+</main>
+
+<dialog id="details" aria-labelledby="detail-title">
+  <form method="dialog" class="dialog-nav"><button autofocus aria-label="Close event details">×</button></form>
+  <div id="detail-body"></div>
+</dialog>
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog" class="dialog-nav"><button autofocus aria-label="Close settings">×</button></form>
+  <h2 id="settings-title">Settings</h2>
+  <label class="appearance">Appearance
+    <select id="appearance"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  </label>
+  <fieldset id="calendar-settings" hidden><legend>Calendars</legend><div id="calendar-options"></div></fieldset>
+  <section class="connection" aria-labelledby="connection-title">
+    <h3 id="connection-title">Google Calendar</h3>
+    <p id="connection-state" role="status"></p>
+    <p id="last-refresh"></p>
+    <div class="actions">
+      <button id="pair" type="button">Connect Google</button>
+      <a id="authorize" target="_blank" rel="noopener noreferrer" hidden>Authorize in browser ↗</a>
+      <button id="logout" type="button" hidden>Log out</button>
+      <button id="disconnect" type="button" hidden>Disconnect Google</button>
+      <button id="continue" type="button" hidden>Keep using gcal</button>
+    </div>
+  </section>
+</dialog>
+
+<script src="./theme.js"></script>
+<script src="./pullToRefresh.js"></script>
+<script src="./installHint.js"></script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

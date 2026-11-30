@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+  <path fill="#faf9f6" d="M0 0h1200v630H0z"/>
+  <text x="90" y="320" font-family="sans-serif" font-size="130" font-weight="bold" fill="#202629">gcal</text>
+  <text x="95" y="380" font-family="sans-serif" font-size="28" fill="#5b666b">Your week at a glance</text>
+  <path fill="#edefeb" d="M572 109h539v57H572z"/>
+  <path stroke="#cdd3cf" stroke-width="3" fill="none" d="M572 109h539v412H572zM637 109v412m158-412v412m158-412v412M572 166h539m-539 50h539m-539 50h539m-539 50h539m-539 50h539m-539 50h539m-539 50h539"/>
+  <path fill="#d7e6ef" d="M645 173h142v34H645zm159 149h141v34H804zm-159 50h142v34H645z"/>
+  <path fill="#e7dcf6" d="M962 223h141v34H962zm0 50h141v34H962zm-158 150h141v34H804z"/>
+  <path fill="#f2dcd6" d="M804 173h141v34H804zm158 149h141v34H962zm0 50h141v34H962z"/>
+  <path fill="#dceae2" d="M645 473h458v39H645z"/>
+  <path stroke="#255b87" stroke-width="5" d="M645 173v34m159 115v34m-159 16v34"/>
+  <path stroke="#7654a6" stroke-width="5" d="M962 223v34m0 16v34m-158 116v34"/>
+  <path stroke="#ab493e" stroke-width="5" d="M804 173v34m158 115v34m0 16v34"/>
+  <path stroke="#387663" stroke-width="5" d="M645 473v39"/>
+</svg>
