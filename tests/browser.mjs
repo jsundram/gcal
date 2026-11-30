@@ -106,14 +106,18 @@ try {
   const live = await browser.newContext({ viewport: { width: 402, height: 874 }, timezoneId: "America/New_York" });
   const testPage = await live.newPage();
   await testPage.clock.setFixedTime(new Date("2026-11-30T14:30:00-05:00"));
-  const calendar = { id: "mock", summary: "Test", selected: true, backgroundColor: "#ab493e" };
+  const calendar = { id: "mock", summary: "Test", selected: true, backgroundColor: "#ed4030" };
+  const colors = { event: { 1: { background: "#b9a5ef" } } };
   await live.route("https://mini.tail8b0808.ts.net:9443/**", route => {
     const path = new URL(route.request().url()).pathname;
     const headers = { "Access-Control-Allow-Origin": "http://127.0.0.1:" + port };
-    if (path === "/api/calendars") return route.fulfill({ json: { calendars: [calendar], colors: {} }, headers });
+    if (path === "/api/calendars") return route.fulfill({ json: { calendars: [calendar], colors }, headers });
     if (path === "/api/events") return route.fulfill({ json: { events: [{
       id: "example", calendarId: "mock", summary: "9am? Example calendar appointment",
       start: { date: "2026-11-30" }, end: { date: "2026-12-01" }, description: "<img src=z onerror=alert(1)>",
+    }, {
+      id: "override", calendarId: "mock", colorId: "1", summary: "Explicit event color",
+      start: { dateTime: "2026-11-30T13:00:00-05:00" }, end: { dateTime: "2026-11-30T14:00:00-05:00" },
     }] }, headers });
     if (path === "/auth/logout") return route.fulfill({ json: { connected: false }, headers });
     return route.abort();
@@ -126,7 +130,18 @@ try {
   });
   await testPage.goto(root);
   await testPage.waitForSelector(".event");
-  await testPage.locator(".event").click();
+  for (const colorScheme of ["light", "dark"]) {
+    await testPage.emulateMedia({ colorScheme });
+    const renderedColors = await testPage.locator(".event").evaluateAll(cards => cards.map(card => {
+      const style = getComputedStyle(card);
+      return { source: style.getPropertyValue("--event-color").trim(), fill: style.backgroundColor, accent: style.borderLeftColor };
+    }));
+    assert.deepEqual(renderedColors.map(card => card.source), ["#ed4030", "#b9a5ef"]);
+    assert.match(renderedColors[0].fill, /^rgba\(237, 64, 48, 0\.32/);
+    assert.match(renderedColors[1].fill, /^rgba\(185, 165, 239, 0\.32/);
+    assert.notEqual(renderedColors[0].accent, renderedColors[1].accent);
+  }
+  await testPage.locator(".event").first().click();
   assert.equal(await testPage.locator(".description").textContent(), "<img src=z onerror=alert(1)>");
   assert.equal(await testPage.locator(".description img").count(), 0);
   await testPage.getByRole("button", { name: "Close event details" }).click();
@@ -164,7 +179,7 @@ try {
   await testPage.waitForFunction(() => !localStorage.getItem("gcal-session"));
   const remaining = await testPage.evaluate(async () => (await (await import("./calendar-cache.js")).read(["2026-11-30", "info"])));
   assert.ok(remaining.every(item => item === undefined));
-  console.log("Offline launch, replacement of deleted data, safe event text, and logout cache clearing passed.");
+  console.log("Calendar colors and event overrides in both themes, offline launch, replacement of deleted data, safe event text, and logout cache clearing passed.");
   await live.close();
 } finally {
   await browser?.close();

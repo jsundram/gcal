@@ -29,6 +29,8 @@ function card(event, onEvent, agenda = false) {
   const button = node("button", "event");
   button.type = "button";
   button.style.setProperty("--event-color", event.color);
+  // Use an alpha hex color so card backgrounds render without color-mix() support.
+  button.style.setProperty("--event-tint", event.color + "52");
   button.setAttribute("aria-label", `${timeDescription(event)}, ${event.originalTitle}`);
   const text = node("span", "event-text");
   const time = event.allDay ? (event.continuation ? "↳ All day" : "All day")
@@ -132,7 +134,7 @@ function monthView({ selected, range, groups, today, onDay }) {
       dots.setAttribute("aria-hidden", "true");
       for (const event of events.slice(0, 6)) {
         const dot = node("i");
-        dot.style.backgroundColor = event.color;
+        dot.style.setProperty("--event-color", event.color);
         dots.append(dot);
       }
       if (events.length > 6) dots.append(node("span", "dot-more", `+${events.length - 6}`));

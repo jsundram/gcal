@@ -6,7 +6,7 @@ import { fitWeek, heading, renderCalendar, showDetails } from "./calendar-view.j
 import { startShell } from "./pwa.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v2";
+const APP_V = "gcal-v3";
 const REFRESH_MS = 5 * 60 * 1000;
 const $ = id => document.getElementById(id);
 const scroll = $("scroll");
