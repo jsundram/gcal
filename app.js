@@ -2,11 +2,11 @@ import { addDays, addMonths, dateKey, localDate, viewRange, keysBetween, normali
 import { apiOrigin, request, createPair } from "./calendar-api.js";
 import * as cache from "./calendar-cache.js";
 import { demoData } from "./demo.js";
-import { fitWeek, heading, renderCalendar, showDetails } from "./calendar-view.js";
+import { fitWeek, heading, renderCalendar, showDetails, labelPanel } from "./calendar-view.js";
 import { startShell } from "./pwa.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v4";
+const APP_V = "gcal-v5";
 const REFRESH_MS = 5 * 60 * 1000;
 const $ = id => document.getElementById(id);
 const scroll = $("scroll");
@@ -43,6 +43,7 @@ let generation = 0;
 let activeRefresh;
 let checkingPair = false;
 let endingSession = false;
+let recolorAfterPair;
 let currentZone = zone();
 
 function zone() {
@@ -94,7 +95,7 @@ function paint() {
   renderCalendar(app, mode, {
     selected, range, groups: shown, today: dateKey(), preview, loaded: coverage.has(selected),
     onDay: day => navigate(day, "day"),
-    onEvent: event => showDetails($("details"), event),
+    onEvent: openEvent,
   });
   renderStatus();
   fitWeek(app, scroll);
@@ -102,6 +103,84 @@ function paint() {
   if (focused?.isConnected === false && focused.getAttribute("aria-label")) {
     const label = focused.getAttribute("aria-label");
     [...app.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === label)?.focus({ preventScroll: true });
+  }
+}
+
+async function openEvent(event) {
+  const dialog = $("details");
+  const token = session;
+  const owned = calendars.some(calendar => calendar.id === event.calendarId && calendar.accessRole === "owner");
+  if (!token || !owned || !event.colorEditable) { showDetails(dialog, event); return; }
+
+  const { panel, choices, status, show } = labelPanel(event);
+  showDetails(dialog, event, panel);
+  if (!navigator.onLine) { status.textContent = "Go online to change the color."; return; }
+  status.textContent = "Loading color labels…";
+  const current = () => dialog.open && panel.isConnected && session === token;
+  const query = new URLSearchParams({ calendarId: event.calendarId });
+
+  function enable() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "label-choice";
+    button.textContent = "Enable recoloring";
+    button.onclick = () => {
+      recolorAfterPair = event.id;
+      dialog.close();
+      openSettings();
+      beginPair(true);
+    };
+    choices.replaceChildren(button);
+    status.textContent = "Google will ask once for permission to change event colors.";
+  }
+
+  try {
+    const { labels, canRecolor } = await request("/api/event-labels?" + query, { token });
+    if (!current()) return;
+    if (!labels.length) { status.textContent = "This calendar has no saved color labels."; return; }
+    if (!canRecolor) { enable(); return; }
+    status.textContent = "";
+    let saving = false;
+    let selectedLabel = event.labelId;
+    let version = event.etag;
+    show(labels, selectedLabel, async (label, button) => {
+      if (saving || label.id === selectedLabel || !current()) return;
+      saving = true;
+      status.textContent = "Saving color…";
+      try {
+        const saved = await request("/api/event-color", {
+          token, data: { calendarId: event.calendarId, eventId: event.sourceId, etag: version, labelId: label.id },
+        });
+        if (session !== token) return;
+        ++generation;
+        const changes = { color: saved.color, etag: saved.etag, labelId: saved.labelId };
+        const stored = cache.updateEvent(event.id, changes).catch(() => {});
+        for (const [key, events] of groups) groups.set(key, events.map(item => item.id === event.id ? { ...item, ...changes } : item));
+        if (current()) {
+          for (const choice of choices.children) choice.setAttribute("aria-pressed", String(choice === button));
+          panel.parentNode.querySelector(".calendar-tag").style.setProperty("--event-color", saved.color);
+          status.textContent = "Color saved.";
+        }
+        selectedLabel = saved.labelId;
+        version = saved.etag;
+        paint();
+        await stored;
+        refresh();
+      } catch (error) {
+        if (!current()) return;
+        if (error.message === "color_permission") enable();
+        else if (error.message === "event_changed" || error.message === "unknown_label") {
+          choices.replaceChildren();
+          status.textContent = "This event or its labels changed. Close and reopen it to try again.";
+          ++generation;
+          refresh();
+        } else {
+          status.textContent = "Couldn’t save the color. Check your connection and try again.";
+        }
+      } finally { saving = false; }
+    });
+  } catch {
+    if (current()) status.textContent = "Couldn’t load color labels. Check Tailscale and reopen the event.";
   }
 }
 
@@ -279,12 +358,12 @@ async function startPairing() {
   }
   await beginPair();
 }
-async function beginPair() {
+async function beginPair(recolor = false) {
   $("pair").disabled = true;
   connectionNote = "Opening Google authorization…";
   renderSettings();
   try {
-    pairing = { ...await createPair(), expires: Date.now() + 10 * 60000 };
+    pairing = { ...await createPair(recolor ? session : undefined, recolor), expires: Date.now() + 10 * 60000 };
     set(pairKey, pairing);
     connectionNote = "";
     $("continue").textContent = "Cancel connection";
@@ -312,11 +391,17 @@ async function pollPair() {
     issue = "";
     connectionNote = "";
     await loadView(true);
+    if (recolorAfterPair) {
+      const event = [...groups.values()].flat().find(item => item.id === recolorAfterPair);
+      recolorAfterPair = undefined;
+      if (event && settings.open) { settings.close(); openEvent(event); }
+    }
   } catch (error) {
     if (pending !== pairing) return;
     if (error.message === "pair_expired" || Date.now() > pending.expires) {
       set(pairKey, null);
       pairing = null;
+      recolorAfterPair = undefined;
       connectionNote = "Authorization expired. Connect again to restart.";
       renderStatus();
       renderSettings();
@@ -347,6 +432,7 @@ async function endSession(disconnect) {
   set(sessionKey, null);
   set(preferencesKey, null);
   session = pairing = null;
+  recolorAfterPair = undefined;
   preferences = {};
   calendars = [];
   lastRefresh = 0;
@@ -376,6 +462,7 @@ $("pair").onclick = startPairing;
 $("continue").onclick = () => {
   if (!pairing) { window.InstallHint.hide(); beginPair(); return; }
   pairing = null;
+  recolorAfterPair = undefined;
   set(pairKey, null);
   connectionNote = "";
   renderStatus();

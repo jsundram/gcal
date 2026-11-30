@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { buildServer, dateBounds } from "../server/server.js";
-import { googleClient, scopes } from "../server/google.js";
+import { googleClient, scopes, recolorScope } from "../server/google.js";
 
 const config = {
   origin: "https://frontend.example.org",
@@ -17,11 +17,11 @@ const config = {
 const digest = value => createHash("sha256").update(value).digest("hex");
 
 test("OAuth verifies the configured Google owner and uses scoped offline consent", async () => {
-  let email = "visitor@example.org", verified = true;
+  let email = "visitor@example.org", verified = true, scope = scopes.join(" ");
   const client = googleClient(config, async (url, args) => {
     if (url.endsWith("/token")) {
       assert.equal(args.body.get("code_verifier"), "verifier");
-      return Response.json({ access_token: "access", scope: scopes.join(" "), refresh_token: "refresh" });
+      return Response.json({ access_token: "access", scope, refresh_token: "refresh" });
     }
     assert.equal(args.headers.Authorization, "Bearer access");
     return Response.json({ sub: "owner-id", email, email_verified: verified });
@@ -30,12 +30,16 @@ test("OAuth verifies the configured Google owner and uses scoped offline consent
   assert.equal(url.searchParams.get("access_type"), "offline");
   assert.equal(url.searchParams.get("code_challenge_method"), "S256");
   assert.deepEqual(url.searchParams.get("scope").split(" "), scopes);
+  assert.deepEqual(new URL(client.authorize("state", "challenge", true)).searchParams.get("scope").split(" "), [...scopes, recolorScope]);
   await assert.rejects(client.exchange("code", "verifier"), { message: "wrong_account", status: 403 });
   email = config.owner;
   verified = false;
   await assert.rejects(client.exchange("code", "verifier"), { message: "wrong_account", status: 403 });
   verified = true;
   assert.deepEqual(await client.exchange("code", "verifier"), { refresh: "refresh", subject: "owner-id" });
+  await assert.rejects(client.exchange("code", "verifier", true), { message: "color_scope_missing", status: 403 });
+  scope += " " + recolorScope;
+  assert.equal((await client.exchange("code", "verifier", true)).refresh, "refresh");
 });
 
 test("parallel Calendar reads share refresh, follow pagination and renew expired credentials", async () => {
@@ -94,7 +98,30 @@ test("event color labels resolve against their own calendar after pagination", a
   assert.deepEqual(second.map(event => event.labelColor), [undefined, "#159388", undefined]);
   assert.equal(first[0].colorId, "1");
   assert.deepEqual(requests.filter(url => !url.pathname.endsWith("/events")).map(url => url.searchParams.get("fields")),
-    Array(2).fill("labelProperties(eventLabels(id,backgroundColor))"));
+    Array(2).fill("labelProperties(eventLabels(id,backgroundColor,name))"));
+});
+
+test("a color write patches only the event label and is conditional on the event version", async () => {
+  let patchCount = 0, status = 200, recurrence;
+  const client = googleClient(config, async (url, args) => {
+    if (String(url).endsWith("/token")) return Response.json({ access_token: "access", expires_in: 3600 });
+    if (args.method !== "PATCH") return Response.json({ etag: '"previous"', recurrence });
+    patchCount++;
+    assert.match(url.pathname, /calendars\/primary\/events\/instance$/);
+    assert.equal(url.searchParams.get("eventLabelVersion"), "1");
+    assert.equal(url.searchParams.get("sendUpdates"), "none");
+    assert.equal(args.headers["If-Match"], '"previous"');
+    assert.deepEqual(JSON.parse(args.body), { eventLabelId: "music" });
+    return Response.json({ eventLabelId: "music", etag: '"updated"' }, { status });
+  });
+  assert.deepEqual(await client.recolor("refresh", "primary", "instance", "music", '"previous"'),
+    { eventLabelId: "music", etag: '"updated"' });
+  status = 412;
+  await assert.rejects(client.recolor("refresh", "primary", "instance", "music", '"previous"'), { message: "event_changed" });
+  await assert.rejects(client.recolor("refresh", "primary", "instance", "music", '"stale"'), { message: "event_changed" });
+  recurrence = ["RRULE:FREQ=WEEKLY"];
+  await assert.rejects(client.recolor("refresh", "primary", "instance", "music", '"previous"'), { message: "color_unavailable" });
+  assert.equal(patchCount, 2);
 });
 
 test("date API bounds reject malformed dates and cap range, including DST windows", () => {
@@ -109,11 +136,17 @@ test("date API bounds reject malformed dates and cap range, including DST window
 test("paired sessions require state, verified consent and the device secret; disconnect revokes access", async t => {
   const stateDir = await mkdtemp(join(tmpdir(), "gcal-test-"));
   let revoked = false, time = Date.now(), partialFailure = false;
+  const label = { id: "music", name: "Music", backgroundColor: "#e6b926" };
   const fakeGoogle = {
     authorize: state => "https://accounts.example.org/auth?state=" + state,
-    exchange: async () => ({ refresh: "refresh", subject: "owner-id" }),
+    exchange: async (_, __, recolor) => ({ refresh: recolor ? "write-refresh" : "refresh", subject: "owner-id" }),
     calendars: async () => [{ id: "primary", accessRole: "owner" }, { id: "shared", accessRole: "reader" }],
     colors: async () => ({}),
+    labelList: async () => [label],
+    recolor: async (refresh, calendarId, eventId, labelId, etag) => {
+      assert.deepEqual([refresh, calendarId, eventId, labelId, etag], ["write-refresh", "primary", "event", "music", '"original"']);
+      return { etag: '"updated"', eventLabelId: labelId };
+    },
     events: async (_, id) => {
       if (id === "shared" && partialFailure) throw Error("upstream failure");
       return [{ id: "event" }];
@@ -135,8 +168,8 @@ test("paired sessions require state, verified consent and the device secret; dis
       body: body && JSON.stringify(body),
     });
   }
-  async function pair(secret) {
-    const started = await call("/api/pair/start", { body: { challenge: digest(secret) } });
+  async function pair(secret, existing) {
+    const started = await call("/api/pair/start", { token: existing, body: { challenge: digest(secret), recolor: Boolean(existing) } });
     const { id } = await started.json();
     const claim = token => call("/api/pair/claim", { body: { id, secret: token } });
     assert.deepEqual(await (await claim(secret)).json(), { approved: false });
@@ -155,6 +188,21 @@ test("paired sessions require state, verified consent and the device secret; dis
   assert.equal((await call("/api/session", { token })).status, 401);
   assert.equal((await call("/api/pair/start", { body: { challenge: digest(token) }, origin: "https://wrong.example.org" })).status, 403);
   const claim = await pair(token);
+  const colorRequest = { calendarId: "primary", eventId: "event", labelId: "music", etag: '"original"' };
+  const palette = "/api/event-labels?calendarId=primary";
+  assert.deepEqual(await (await call(palette, { token })).json(), { labels: [label], canRecolor: false });
+  assert.equal((await call("/api/event-color", { token, body: colorRequest })).status, 403);
+  assert.equal((await call("/api/pair/start", { body: { challenge: digest(token), recolor: true } })).status, 401);
+  const editToken = "d".repeat(64);
+  await pair(editToken, token);
+  assert.deepEqual(await (await call(palette, { token: editToken })).json(), { labels: [label], canRecolor: true });
+  assert.deepEqual(await (await call(palette, { token })).json(), { labels: [label], canRecolor: false });
+  assert.equal((await call("/api/event-color", { token, body: colorRequest })).status, 403);
+  assert.equal((await call("/api/event-color", { token: editToken, body: { ...colorRequest, calendarId: "shared" } })).status, 403);
+  assert.equal((await call("/api/event-color", { token: editToken, body: { ...colorRequest, labelId: "invalid" } })).status, 400);
+  assert.equal((await call("/api/event-color", { token: editToken, body: { ...colorRequest, summary: "no" } })).status, 400);
+  assert.deepEqual(await (await call("/api/event-color", { token: editToken, body: colorRequest })).json(),
+    { etag: '"updated"', labelId: "music", color: "#e6b926" });
   assert.equal((await stat(join(stateDir, "credentials.json"))).mode & 0o777, 0o600);
   const query = new URLSearchParams({
     start: "2026-03-02T05:00:00.000Z", end: "2026-03-09T04:00:00.000Z", ids: '["primary","shared"]',

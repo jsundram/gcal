@@ -118,6 +118,9 @@ export function normalize(events, calendars, colors, range) {
     const tentative = event.status === "tentative" || attending?.responseStatus === "tentative" || Boolean(match && parsed?.tentative);
     const base = {
       id, calendarId: event.calendarId, title, originalTitle, tentative, inferred, minutes, first,
+      sourceId: event.id, etag: event.etag, labelId: event.eventLabelId,
+      colorEditable: Boolean(event.etag && !event.locked && (!event.eventType || event.eventType === "default")),
+      recurring: Boolean(event.recurringEventId),
       start: event.start, end: event.end, allDay: isDate && !inferred,
       color: eventColor(event, calendar, colors), calendar: calendar.summaryOverride || calendar.summary || "Calendar",
       location: event.location, description: event.description, link: event.htmlLink,

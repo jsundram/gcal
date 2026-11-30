@@ -15,10 +15,11 @@
   <p><a href="./">← Back to gcal</a></p>
   <h1>gcal privacy policy</h1>
   <p class="privacy-date">Effective November 30, 2026</p>
-  <p>gcal is a personal, read-only calendar viewer for a single account. Its public GitHub Pages site serves the application and a synthetic sample calendar. The owner’s calendar is available only after authorization, through a private Tailscale connection.</p>
+  <p>gcal is a personal calendar viewer for a single account. Its public GitHub Pages site serves the application and a synthetic sample calendar. The owner’s calendar is available only after authorization, through a private Tailscale connection.</p>
 
   <h2>What gcal accesses</h2>
   <p>When the owner connects Google, gcal uses the verified email address and Google account identifier to confirm the authorized account. With read-only Google Calendar access, gcal reads the calendar list, color settings and events for the enabled calendars and requested dates. Event data can include titles, times, attendance status, locations, descriptions and links. gcal uses this data to display the calendar and make previously viewed dates available offline.</p>
+  <p>If the owner enables recoloring, gcal asks for permission to edit events on calendars they own. When the owner selects a saved color label, gcal sends that label to Google for the selected event. gcal uses write access only for this action.</p>
 
   <h2>Where data is stored</h2>
   <p>The owner’s Mac mini stores Google refresh credentials and app session records in a private directory. The API retrieves events from Google as requested. Each connected browser or installed app keeps local preferences and cached calendar data on that device. The app removes cached calendar records older than 90 days during successful cache updates. The public site contains only application files and synthetic data.</p>

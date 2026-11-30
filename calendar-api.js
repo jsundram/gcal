@@ -13,11 +13,11 @@ export async function request(path, { token, data } = {}) {
   return payload;
 }
 
-export async function createPair() {
+export async function createPair(token, recolor = false) {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const secret = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret)));
   const challenge = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-  const { id } = await request("/api/pair/start", { data: { challenge } });
+  const { id } = await request("/api/pair/start", { token, data: { challenge, recolor } });
   return { id, secret };
 }

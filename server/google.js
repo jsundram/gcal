@@ -4,6 +4,8 @@ export const scopes = [
   "https://www.googleapis.com/auth/calendar.readonly",
 ];
 
+export const recolorScope = "https://www.googleapis.com/auth/calendar.events.owned";
+
 const oauth = "https://oauth2.googleapis.com";
 const calendar = "https://www.googleapis.com/calendar/v3";
 
@@ -80,16 +82,24 @@ export function googleClient(config, fetcher = fetch, now = Date.now) {
     throw unavailable();
   }
 
+  const calendarPath = id => `calendars/${encodeURIComponent(id)}`;
+  const labelList = async (refresh, id) => {
+    const calendar = await pages(calendarPath(id), {
+      fields: "labelProperties(eventLabels(id,backgroundColor,name))",
+    }, refresh, false);
+    return calendar.labelProperties?.eventLabels || [];
+  };
+
   return {
-    authorize(state, codeChallenge) {
+    authorize(state, codeChallenge, recolor = false) {
       return "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
         client_id: config.clientId, redirect_uri: config.redirectUri,
-        response_type: "code", scope: scopes.join(" "), access_type: "offline",
+        response_type: "code", scope: (recolor ? [...scopes, recolorScope] : scopes).join(" "), access_type: "offline",
         prompt: "consent", login_hint: config.owner, state,
         code_challenge: codeChallenge, code_challenge_method: "S256",
       });
     },
-    async exchange(code, verifier) {
+    async exchange(code, verifier, recolor = false) {
       const token = await tokenRequest({
         code, code_verifier: verifier, redirect_uri: config.redirectUri, grant_type: "authorization_code",
       });
@@ -101,7 +111,9 @@ export function googleClient(config, fetcher = fetch, now = Date.now) {
       if (!person.sub || !person.email_verified || person.email?.toLowerCase() !== config.owner) {
         throw new ApiError(403, "wrong_account");
       }
-      if (!token.scope?.split(" ").includes(scopes[2])) throw new ApiError(403, "calendar_scope_missing");
+      const granted = token.scope?.split(" ") || [];
+      if (!granted.includes(scopes[2])) throw new ApiError(403, "calendar_scope_missing");
+      if (recolor && !granted.includes(recolorScope)) throw new ApiError(403, "color_scope_missing");
       return { refresh: token.refresh_token, subject: person.sub };
     },
     async revoke(refreshToken) {
@@ -119,18 +131,37 @@ export function googleClient(config, fetcher = fetch, now = Date.now) {
       fields: "nextPageToken,items(id,summary,summaryOverride,colorId,backgroundColor,primary,selected,accessRole)",
     }, refresh),
     colors: refresh => pages("colors", {}, refresh, false),
+    labelList,
+    async recolor(refresh, calendarId, eventId, labelId, etag) {
+      const path = calendarPath(calendarId) + "/events/" + encodeURIComponent(eventId);
+      const event = await pages(path, { fields: "etag,recurrence,status,locked,eventType" }, refresh, false);
+      if (event.etag !== etag) throw new ApiError(409, "event_changed");
+      if (event.recurrence?.length || event.status === "cancelled" || event.locked
+          || (event.eventType && event.eventType !== "default")) throw new ApiError(403, "color_unavailable");
+      const query = new URLSearchParams({ eventLabelVersion: "1", sendUpdates: "none", fields: "etag,eventLabelId" });
+      const response = await fetchGoogle(new URL(path + "?" + query, calendar + "/"), {
+        method: "PATCH",
+        headers: {
+          Authorization: "Bearer " + await accessToken(refresh),
+          "Content-Type": "application/json",
+          "If-Match": etag,
+        },
+        body: JSON.stringify({ eventLabelId: labelId }),
+      });
+      if (response.status === 412) throw new ApiError(409, "event_changed");
+      if (response.status === 403) throw new ApiError(403, "color_permission");
+      if (!response.ok) throw unavailable();
+      return response.json();
+    },
     async events(refresh, id, start, end) {
-      const path = `calendars/${encodeURIComponent(id)}`;
+      const path = calendarPath(id);
       const events = await pages(path + "/events", {
         maxResults: "2500", timeMin: start, timeMax: end, singleEvents: "true", showDeleted: "false",
-        fields: "nextPageToken,items(id,summary,start,end,status,colorId,eventLabelId,attendees(self,responseStatus),location,description,htmlLink)",
+        fields: "nextPageToken,items(id,etag,summary,start,end,status,locked,eventType,recurringEventId,colorId,eventLabelId,attendees(self,responseStatus),location,description,htmlLink)",
       }, refresh);
       if (!events.some(event => event.eventLabelId)) return events;
 
-      const calendar = await pages(path, {
-        fields: "labelProperties(eventLabels(id,backgroundColor))",
-      }, refresh, false);
-      const labels = new Map(calendar.labelProperties?.eventLabels?.map(label => [label.id, label.backgroundColor]));
+      const labels = new Map((await labelList(refresh, id)).map(label => [label.id, label.backgroundColor]));
       return events.map(event => ({ ...event, labelColor: labels.get(event.eventLabelId) }));
     },
   };

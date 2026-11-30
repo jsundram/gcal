@@ -10,6 +10,7 @@ const pairLifetime = 10 * 60000;
 const sessionLifetime = 180 * 86400000;
 const digest = input => createHash("sha256").update(input).digest("hex");
 const random = () => randomBytes(32).toString("base64url");
+const validId = id => typeof id === "string" && id.length > 0 && id.length <= 1024 && ![".", ".."].includes(id);
 const isSecret = input => typeof input === "string" && /^[\da-f]{64}$/.test(input);
 const cookieName = "__Host-gcal_oauth";
 const cookie = (value, seconds) => `${cookieName}=${value}; Max-Age=${seconds}; Path=/; HttpOnly; Secure; SameSite=Lax`;
@@ -99,6 +100,7 @@ export function buildServer(config, google = googleClient(config), now = Date.no
 
   const loginErrors = {
     wrong_account: "This Google account is not the configured gcal owner.",
+    color_scope_missing: "Google did not grant permission to change event colors. Return to gcal to try again.",
     calendar_scope_missing: "Google Calendar read access is required. Return to gcal and authorize again.",
   };
 
@@ -138,7 +140,7 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         oauth.set(state, { id, verifier, expires: now() + pairLifetime });
         const challenge = createHash("sha256").update(verifier).digest("base64url");
         response.setHeader("Set-Cookie", cookie(state, 600));
-        return response.writeHead(302, { Location: google.authorize(state, challenge) }).end();
+        return response.writeHead(302, { Location: google.authorize(state, challenge, pairs.get(id).recolor) }).end();
       }
 
       if (path === "/auth/callback" && method === "GET") {
@@ -156,12 +158,13 @@ export function buildServer(config, google = googleClient(config), now = Date.no
           return browserPage(response, 400, "Google authorization was not completed. Return to gcal and try again.");
         }
         try {
-          const result = await google.exchange(code, flow.verifier);
+          const result = await google.exchange(code, flow.verifier, pair.recolor);
           if (pairs.get(flow.id) !== pair || disconnecting || pair.expires <= now()) throw new ApiError(400, "pair_expired");
           const stored = storage.get();
           if (stored.subject && stored.subject !== result.subject) throw new ApiError(403, "wrong_account");
-          if (!result.refresh && !stored.refresh) throw new ApiError(401, "reconnect");
-          storage.save({ ...stored, subject: result.subject, owner: config.owner, refresh: result.refresh || stored.refresh });
+          if (!result.refresh && (pair.recolor || !stored.refresh)) throw new ApiError(401, "reconnect");
+          const credential = pair.recolor ? { recolorRefresh: result.refresh } : { refresh: result.refresh || stored.refresh };
+          storage.save({ ...stored, ...credential, subject: result.subject, owner: config.owner });
           pair.approved = true;
           return browserPage(response, 200, "Google Calendar is authorized. Close this tab and return to gcal.");
         } catch (error) {
@@ -176,12 +179,17 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       if (!configured) throw new ApiError(503, "not_configured");
       if (disconnecting) throw new ApiError(409, "busy");
 
+      const rawToken = request.headers.authorization?.match(/^Bearer ([\da-f]{64})$/)?.[1];
+      const key = rawToken && digest(rawToken);
+      const session = storage.get();
+      const authenticated = key && session.owner === config.owner && session.sessions[key] > now();
       if (path === "/api/pair/start" && method === "POST") {
-        const { challenge } = await readBody(request);
-        if (!isSecret(challenge)) throw new ApiError(400, "invalid_request");
+        const { challenge, recolor = false } = await readBody(request);
+        if (recolor === true && !authenticated) throw new ApiError(401, "unauthorized");
+        if (typeof recolor !== "boolean" || !isSecret(challenge)) throw new ApiError(400, "invalid_request");
         if (pairs.size >= 24) throw new ApiError(429, "try_later");
         const id = random();
-        pairs.set(id, { challenge, approved: false, expires: now() + pairLifetime });
+        pairs.set(id, { challenge, recolor, approved: false, expires: now() + pairLifetime });
         return json(201, { id });
       }
       if (path === "/api/pair/claim" && method === "POST") {
@@ -193,27 +201,30 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         if (!stored.sessions[pair.challenge]) {
           const sessions = Object.fromEntries(Object.entries(stored.sessions).filter(([, expires]) => expires > now()));
           sessions[pair.challenge] = now() + sessionLifetime;
-          storage.save({ ...stored, sessions });
+          const recolorSessions = Object.fromEntries(Object.keys(stored.recolorSessions || {})
+            .filter(key => sessions[key] > now()).map(key => [key, true]));
+          if (pair.recolor) recolorSessions[pair.challenge] = true;
+          storage.save({ ...stored, sessions, recolorSessions });
         }
         return json(200, { approved: true });
       }
 
-      const rawToken = request.headers.authorization?.match(/^Bearer ([\da-f]{64})$/)?.[1];
-      const key = rawToken && digest(rawToken);
-      const session = storage.get();
-      if (!key || session.owner !== config.owner || !(session.sessions[key] > now())) throw new ApiError(401, "unauthorized");
+      if (!authenticated) throw new ApiError(401, "unauthorized");
       if (path === "/api/session" && method === "GET") return json(200, { connected: Boolean(session.refresh) });
       if (path === "/auth/logout" && method === "POST") {
-        const sessions = { ...session.sessions };
+        const sessions = { ...session.sessions }, recolorSessions = { ...session.recolorSessions };
         delete sessions[key];
+        delete recolorSessions[key];
         for (const [id, pair] of pairs) if (pair.challenge === key) pairs.delete(id);
-        storage.save({ ...session, sessions });
+        storage.save({ ...session, sessions, recolorSessions });
         return json(200, { connected: false });
       }
       if (path === "/auth/disconnect" && method === "POST") {
         disconnecting = true;
         try {
-          if (session.refresh) await google.revoke(session.refresh);
+          for (const refresh of new Set([session.refresh, session.recolorRefresh].filter(Boolean))) {
+            await google.revoke(refresh);
+          }
           storage.save({ sessions: {} });
           pairs.clear();
           oauth.clear();
@@ -222,9 +233,46 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       }
 
       if (!session.refresh) throw new ApiError(401, "reconnect");
+      const canRecolor = Boolean(session.recolorRefresh && session.recolorSessions?.[key]);
       if (path === "/api/calendars" && method === "GET") {
         const [calendars, colors] = await Promise.all([google.calendars(session.refresh), google.colors(session.refresh)]);
         return json(200, { calendars: readableCalendars(calendars), colors });
+      }
+      if (path === "/api/event-labels" && method === "GET") {
+        const calendarId = url.searchParams.get("calendarId");
+        if (!validId(calendarId)) throw new ApiError(400, "invalid_request");
+        await requireOwnedCalendar(google, session.refresh, calendarId);
+        const labels = (await google.labelList(session.refresh, calendarId))
+          .filter(label => /^#[\da-f]{6}$/i.test(label.backgroundColor))
+          .sort((a, b) => Number(Boolean(b.name)) - Number(Boolean(a.name))
+            || (a.name || "").localeCompare(b.name || ""));
+        return json(200, { labels, canRecolor });
+      }
+      if (path === "/api/event-color" && method === "POST") {
+        if (!canRecolor) throw new ApiError(403, "color_permission");
+        const data = await readBody(request);
+        const { calendarId, eventId, labelId, etag } = data;
+        if (Object.keys(data).length !== 4 || ![calendarId, eventId, labelId].every(validId)
+            || typeof etag !== "string" || !/^"[^"\x00-\x1f\x7f]{1,120}"$/.test(etag)) {
+          throw new ApiError(400, "invalid_request");
+        }
+        await requireOwnedCalendar(google, session.refresh, calendarId);
+        const label = (await google.labelList(session.refresh, calendarId)).find(item => item.id === labelId);
+        if (!label || !/^#[\da-f]{6}$/i.test(label.backgroundColor)) throw new ApiError(400, "unknown_label");
+        const current = storage.get();
+        if (current.recolorRefresh !== session.recolorRefresh || !current.recolorSessions?.[key]
+            || !(current.sessions[key] > now()) || disconnecting) {
+          throw new ApiError(403, "color_permission");
+        }
+        let updated;
+        try {
+          updated = await google.recolor(session.recolorRefresh, calendarId, eventId, labelId, etag);
+        } catch (error) {
+          if (error.message === "reconnect") throw new ApiError(403, "color_permission");
+          throw error;
+        }
+        if (updated.eventLabelId !== labelId || !updated.etag) throw new ApiError(502, "color_unconfirmed");
+        return json(200, { etag: updated.etag, labelId, color: label.backgroundColor });
       }
       if (path === "/api/events" && method === "GET") {
         const [start, end] = dateBounds(url.searchParams);
@@ -252,6 +300,13 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       json(error.status || 500, { error: error instanceof ApiError ? error.message : "unavailable" });
     }
   });
+}
+
+async function requireOwnedCalendar(google, refresh, id) {
+  const calendars = await google.calendars(refresh);
+  if (!calendars.some(calendar => calendar.id === id && calendar.accessRole === "owner")) {
+    throw new ApiError(403, "calendar_not_owned");
+  }
 }
 
 function readableCalendars(calendars) {

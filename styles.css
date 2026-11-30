@@ -203,3 +203,15 @@ legend { font-size:12px; padding:0 4px; }
 .privacy-policy h2 { font-size:18px; margin-top:24px; }
 .privacy-policy p { margin:8px 0 12px; }
 .privacy-date { color:var(--muted); font-size:13px; }
+
+.label-panel { margin:10px 0; }
+.label-panel h3 { margin:0 0 4px; }
+.label-choices { display:flex; flex-wrap:wrap; gap:4px; }
+.label-choice {
+  display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:3px 9px;
+  border:1px solid var(--line); border-radius:4px; font-size:13px; font-weight:650;
+}
+.label-choice[aria-pressed="true"] { border-color:var(--accent); background:var(--today); }
+.label-choice i { width:10px; height:10px; flex-shrink:0; border-radius:50%; }
+.label-status { color:var(--muted); }
+.label-status:empty { margin:0; }

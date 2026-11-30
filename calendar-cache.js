@@ -40,3 +40,18 @@ export function replace(days, info, before = Date.now() - 90 * 86400000) {
 export function clear() {
   return use("readwrite", store => { store.clear(); });
 }
+
+export function updateEvent(id, changes) {
+  return use("readwrite", store => {
+    const cursor = store.openCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) return;
+      const day = row.value;
+      if (day.events?.some(event => event.id === id)) {
+        row.update({ ...day, events: day.events.map(event => event.id === id ? { ...event, ...changes } : event) });
+      }
+      row.continue();
+    };
+  });
+}

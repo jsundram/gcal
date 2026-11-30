@@ -1,12 +1,16 @@
 # gcal
 
-A read-only Google Calendar PWA for iPhone. The week is a full-width matrix with seven day rows and AM, PM, and EVE columns. Tap an event for its complete details, or use D / W / M to change views.
+A Google Calendar PWA for iPhone with optional event recoloring. The week is a full-width matrix with seven day rows and AM, PM, and EVE columns. Tap an event for its complete details, or use D / W / M to change views.
 
 **[Open gcal](https://jsundram.github.io/gcal/)** · **[Visual reference](docs/visual-reference.md)** · **[Privacy policy](https://jsundram.github.io/gcal/privacy.html)**
 
 ## Install
 
 On the iPhone, connect Tailscale and open gcal in Safari. Use **Share → Add to Home Screen** and launch gcal from its icon. Tap **Connect Google**, open **Authorize in browser**, and return to the Home Screen app after authorizing. The app picks up the authorization when it resumes. Before connecting, gcal displays a labeled sample calendar.
+
+## Recolor events
+
+Tap an event on a calendar you own, then tap one of that calendar’s saved labels. The first time, select **Enable recoloring** and approve access again in Google. gcal requests the scope for editing events on calendars you own and uses it only to change the selected event’s label. For a recurring event the change applies to the selected occurrence.
 
 ## Google OAuth setup
 
@@ -47,6 +51,6 @@ The browser suite uses local Chrome on macOS. Set `GCAL_CHROME` to another Chrom
 ## Design and architecture
 
 - gcal uses vanilla HTML, CSS, and JavaScript from [pwa-starter](https://github.com/jsundram/pwa-starter/tree/7774b18). It retains the install hint, theme and safe-area handling, standalone pull-to-refresh, icon scripts, cache repair, version guard, and update notification. Bump the numeric version in both `sw.js` and `app.js` when editing precached files. Analytics is disabled.
-- GitHub Pages keeps the installable shell public and available independently of the mini. The read-only API stays in the tailnet. Interactive OAuth uses an HTTP-only, Secure, SameSite=Lax state cookie, OAuth state, and PKCE. The installed app claims the authorization with a device secret, then sends an opaque app session to the API. This allows Safari to handle sign-in while the installed app keeps its own storage. The mini keeps Google tokens server-side.
+- GitHub Pages keeps the installable shell public and available independently of the mini. The Calendar API proxy stays in the tailnet. Interactive OAuth uses an HTTP-only, Secure, SameSite=Lax state cookie, OAuth state, and PKCE. The installed app claims the authorization with a device secret, then sends an opaque app session to the API. This allows Safari to handle sign-in while the installed app keeps its own storage. The mini keeps Google tokens server-side.
 - IndexedDB stores fetched days separately from the service worker’s shell. A complete successful fetch replaces each day in the requested window, including empty days. The app prefetches the neighboring weeks and refreshes foreground data every five minutes. API failures preserve earlier results and show availability or freshness.
 - The device time zone determines timed events’ day and band. Explicit time prefixes such as `730pm` or `5? pm` convert single-day all-day entries into inferred times with no duration. For timed events, a matching prefix is removed from the display title. All-day dates use Google’s exclusive end date. Events continuing past midnight receive a subsequent-day indicator. A timed event occupies its starting band even if it extends into another band.

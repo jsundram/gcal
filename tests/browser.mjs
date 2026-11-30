@@ -106,14 +106,23 @@ try {
   const live = await browser.newContext({ viewport: { width: 402, height: 874 }, timezoneId: "America/New_York" });
   const testPage = await live.newPage();
   await testPage.clock.setFixedTime(new Date("2026-11-30T14:30:00-05:00"));
-  const calendar = { id: "mock", summary: "Test", selected: true, backgroundColor: "#ed4030" };
+  const calendar = { id: "mock", summary: "Test", accessRole: "owner", selected: true, backgroundColor: "#ed4030" };
   const colors = { event: { 1: { background: "#55a899" } } };
+  let recolored = false;
+  const music = { id: "music", name: "Music", backgroundColor: "#d2a821" };
   await live.route("https://mini.tail8b0808.ts.net:9443/**", route => {
     const path = new URL(route.request().url()).pathname;
     const headers = { "Access-Control-Allow-Origin": "http://127.0.0.1:" + port };
     if (path === "/api/calendars") return route.fulfill({ json: { calendars: [calendar], colors }, headers });
+    if (path === "/api/event-labels") return route.fulfill({ json: { labels: [music], canRecolor: true }, headers });
+    if (path === "/api/event-color") {
+      assert.deepEqual(route.request().postDataJSON(), { calendarId: "mock", eventId: "example", etag: '"before"', labelId: "music" });
+      recolored = true;
+      return route.fulfill({ json: { etag: '"after"', labelId: "music", color: music.backgroundColor }, headers });
+    }
     if (path === "/api/events") return route.fulfill({ json: { events: [{
-      id: "example", calendarId: "mock", summary: "9am? Example calendar appointment",
+      id: "example", calendarId: "mock", etag: recolored ? '"after"' : '"before"',
+      ...(recolored ? { eventLabelId: music.id, labelColor: music.backgroundColor } : {}), summary: "9am? Example calendar appointment",
       start: { date: "2026-11-30" }, end: { date: "2026-12-01" }, description: "<img src=z onerror=alert(1)>",
     }, {
       id: "override", calendarId: "mock", colorId: "1", labelColor: "#b9a5ef", summary: "Explicit event color",
@@ -144,6 +153,10 @@ try {
   await testPage.locator(".event").first().click();
   assert.equal(await testPage.locator(".description").textContent(), "<img src=z onerror=alert(1)>");
   assert.equal(await testPage.locator(".description img").count(), 0);
+  await testPage.getByRole("button", { name: "Music", exact: true }).click();
+  await testPage.getByText("Color saved.", { exact: true }).waitFor();
+  assert.equal(await testPage.getByRole("button", { name: "Music", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.equal(await testPage.locator(".event").first().evaluate(card => card.style.getPropertyValue("--event-color")), music.backgroundColor);
   await testPage.getByRole("button", { name: "Close event details" }).click();
   await testPage.waitForFunction(() => navigator.serviceWorker.controller);
   await testPage.waitForFunction(async () => {
@@ -154,6 +167,7 @@ try {
   await live.setOffline(true);
   await testPage.reload();
   await testPage.waitForSelector(".event");
+  assert.equal(await testPage.locator(".event").first().evaluate(card => card.style.getPropertyValue("--event-color")), music.backgroundColor);
   console.log(`Cached calendar card visible offline within ${Math.round(await testPage.evaluate(() => performance.now()))} ms`);
   const currentWeek = await testPage.locator("h1").textContent();
   const navigationStart = await testPage.evaluate(() => performance.now());

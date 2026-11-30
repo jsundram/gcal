@@ -169,7 +169,7 @@ export function fitWeek(app, scroll) {
   }
 }
 
-export function showDetails(dialog, event) {
+export function showDetails(dialog, event, labels) {
   const body = dialog.querySelector("#detail-body");
   const title = node("h2", "", event.originalTitle);
   title.id = "detail-title";
@@ -187,7 +187,9 @@ export function showDetails(dialog, event) {
     lines.push(event.end?.dateTime ? start + " – " + dateTime.format(new Date(event.end.dateTime)) : start);
   }
   if (event.tentative) lines.push("Tentative");
-  body.replaceChildren(title, color, ...lines.map(line => node("p", "detail-time", line)));
+  body.replaceChildren(title, color);
+  if (labels) body.append(labels);
+  body.append(...lines.map(line => node("p", "detail-time", line)));
   if (event.location) body.append(node("p", "detail-location", event.location));
   if (event.description) body.append(node("p", "description", event.description));
   try {
@@ -201,4 +203,29 @@ export function showDetails(dialog, event) {
     }
   } catch { /* Google sometimes omits a link. */ }
   dialog.showModal();
+}
+
+export function labelPanel(schedule) {
+  const panel = node("section", "label-panel");
+  const title = node("h3", "", schedule.recurring ? "Color label for this occurrence" : "Color label");
+  const status = node("p", "label-status");
+  status.setAttribute("role", "status");
+  const choices = node("div", "label-choices");
+  panel.append(title, choices, status);
+  return {
+    panel, choices, status,
+    show(labels, current, choose) {
+      choices.replaceChildren(...labels.map(label => {
+        const button = node("button", "label-choice");
+        const dot = node("i");
+        dot.style.backgroundColor = label.backgroundColor;
+        dot.setAttribute("aria-hidden", "true");
+        button.type = "button";
+        button.setAttribute("aria-pressed", String(label.id === current));
+        button.append(dot, document.createTextNode(label.name || label.backgroundColor));
+        button.onclick = () => choose(label, button);
+        return button;
+      }));
+    },
+  };
 }
