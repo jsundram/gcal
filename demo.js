@@ -10,7 +10,14 @@ const demoTitles = [
   ["Brunch", "Quartet reading", "Film society screening"],
 ];
 
-export function demoData(selected, fixture = "typical") {
+export function demoData(selected, fixture = "typical", range = null) {
+  if (range) {
+    const { calendars, events } = demoData(addDays(range.start, -7), fixture);
+    for (let day = range.start; day < range.end; day = addDays(day, 7)) {
+      events.push(...demoData(day, fixture).events);
+    }
+    return { calendars, events };
+  }
   const start = weekStart(selected);
   const calendars = [
     { id: "studio", summary: "Studio", backgroundColor: "#396b94" },
@@ -24,7 +31,7 @@ export function demoData(selected, fixture = "typical") {
     const startTime = localDate(date);
     startTime.setHours(hour ?? 0, minute);
     events.push({
-      id: String(events.length), calendarId, summary,
+      id: `${start}/${events.length}`, calendarId, summary,
       start: hour == null ? { date } : { dateTime: startTime.toISOString() },
       end: hour == null ? { date: addDays(date, length) } : { dateTime: new Date(+startTime + length * 3600000).toISOString() },
       location: hour == null ? undefined : "Cedar Community Center",
@@ -49,6 +56,9 @@ export function demoData(selected, fixture = "typical") {
   add(5, "Overnight recording session", 23, "music", 30, 2);
   add(6, "Spring registration opens", null, "personal");
   if (fixture === "busy") {
+    add(0, "Jen Example (1990)", null, "personal");
+    add(0, "Jennifer Example’s birthday", null, "plans");
+    add(0, "~~6:30 am Early train~~", 9, "studio");
     for (let day = 0; day < 7; day++) {
       for (let index = 0; index < 4; index++) add(day, demoTitles[day][index % 3], 17 + index, calendars[index].id, 15);
     }

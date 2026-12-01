@@ -1,4 +1,4 @@
-import { bands, compactTime, fullTime, localDate, keysBetween, addDays } from "./calendar-model.js";
+import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays } from "./calendar-model.js";
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dateTitle = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -11,6 +11,79 @@ function node(tag, className, content) {
   if (className) element.className = className;
   if (content != null) element.textContent = content;
   return element;
+}
+
+const strikePattern = /~~([\s\S]+?)~~/g;
+const plainTitle = title => title.replace(strikePattern, "$1");
+
+function appendTitle(target, title, prefix = "") {
+  const parts = title.split(strikePattern);
+  parts.forEach((part, index) => target.append(index % 2 ? node("s", "", part)
+    : document.createTextNode((index === 0 ? prefix : "") + part)));
+}
+
+function birthdayInfo(event) {
+  if (!event.allDay || event.continuation) return null;
+  const title = plainTitle(event.title);
+  const match = /^(.*?)(?:\s+birthday(?:\s+\([^)]*\))?|\s+\((\d{4})\))$/iu.exec(title);
+  if (!match) return null;
+  const name = match[1].trim().replace(/['’]s$/iu, "");
+  if (!/^\p{L}[\p{L}\p{M}.'’ -]*$/u.test(name)) return null;
+  const [first, ...rest] = name.split(/\s+/);
+  if (/^(birthday|happy)$/iu.test(first)) return null;
+  const canonical = word => word.normalize("NFC").toLowerCase().replaceAll("’", "'");
+  const given = canonical(first);
+  const person = [given === "jen" ? "jennifer" : given, ...rest.map(canonical)].join(" ");
+  return { first, year: match[2], key: JSON.stringify([person, title !== event.title]) };
+}
+
+function displayEvents(events = []) {
+  const birthdays = new Map();
+  const visible = [];
+  for (const event of events) {
+    const birthday = birthdayInfo(event);
+    if (!birthday) {
+      visible.push(event);
+      continue;
+    }
+    const samePerson = birthdays.get(birthday.key) || [];
+    const matches = samePerson.filter(group => !group.year || !birthday.year || group.year === birthday.year);
+    if (matches.length === 1) {
+      const group = matches[0];
+      group.year ||= birthday.year;
+      group.event.birthdayCopies.push(event);
+      if (birthday.first.length < group.event.birthdayName.length) group.event.birthdayName = birthday.first;
+    } else {
+      const display = { ...event, birthdayName: birthday.first, birthdayCopies: [] };
+      samePerson.push({ event: display, year: birthday.year });
+      birthdays.set(birthday.key, samePerson);
+      visible.push(display);
+    }
+  }
+  return visible;
+}
+
+function appendEventName(target, event, prefix = "") {
+  if (!event.birthdayName) {
+    appendTitle(target, event.title, prefix);
+    return;
+  }
+  const name = node("span", "birthday-name");
+  appendTitle(name, plainTitle(event.title) === event.title ? event.birthdayName : `~~${event.birthdayName}~~`);
+  const cupcake = node("span", "birthday-mark", "🧁");
+  cupcake.setAttribute("aria-hidden", "true");
+  const birthday = node("span", "birthday-label");
+  birthday.append(name, cupcake);
+  target.append(document.createTextNode(prefix), birthday);
+}
+
+function setEventColor(element, event) {
+  element.style.setProperty("--event-color", event.color);
+  element.style.setProperty("--event-tint", event.color + "52");
+}
+
+function countText(count) {
+  return `${count} ${count === 1 ? "event" : "events"}`;
 }
 
 export function heading(mode, selected, { start, end }) {
@@ -35,15 +108,16 @@ function timeDescription(event) {
 function card(event, onEvent, agenda = false) {
   const button = node("button", "event");
   button.type = "button";
-  button.style.setProperty("--event-color", event.color);
-  // Use an alpha hex color so card backgrounds render without color-mix() support.
-  button.style.setProperty("--event-tint", event.color + "52");
-  button.setAttribute("aria-label", `${timeDescription(event)}, ${event.title}`);
+  setEventColor(button, event);
+  const title = plainTitle(event.title);
+  const status = title === event.title ? "" : ", cancelled";
+  button.setAttribute("aria-label", `${timeDescription(event)}, ${title}${status}`);
   const text = node("span", "event-text");
   const time = event.allDay ? (event.continuation ? "↳ All day" : "All day")
     : event.continuation ? "↳"
     : agenda ? eventTime(event) + (event.tentative ? "?" : "") : eventTime(event, true);
-  text.append(node("span", "event-time", time), document.createTextNode("\u00a0" + event.title));
+  if (!event.birthdayName) text.append(node("span", "event-time", time));
+  appendEventName(text, event, event.birthdayName ? "" : "\u00a0");
   button.append(text);
   if (agenda) {
     const info = [event.location];
@@ -85,10 +159,14 @@ function weekView({ range, today, groups, onDay, onEvent }) {
     const date = localDate(key);
     const row = node("div", "week-row" + (key === today ? " today-row" : ""));
     const label = dayButton(key, today, onDay, "day-label");
+    const events = displayEvents(groups.get(key));
     label.append(node("span", "dow", weekday.format(date)), node("span", "day-number", date.getDate()));
+    if (events.length) {
+      label.append(node("span", "event-count", events.length));
+      label.setAttribute("aria-label", `${dateTitle.format(date)}, ${countText(events.length)}`);
+    }
     row.append(label);
     const schedule = node("div", "schedule");
-    const events = groups.get(key) || [];
     const allDay = events.filter(event => event.allDay);
     if (allDay.length) {
       const lane = node("div", "all-day");
@@ -115,40 +193,109 @@ function weekView({ range, today, groups, onDay, onEvent }) {
 
 function dayView({ selected, groups, onEvent, loaded, preview }) {
   const agenda = node("div", "agenda");
-  const events = groups.get(selected) || [];
+  const events = displayEvents(groups.get(selected));
   for (const [index, label] of ["All day", ...bands.map(band => band.label)].entries()) {
     const group = events.filter(event => event.band === index - 1);
     if (!group.length) continue;
-    const section = node("section", "agenda-band");
-    section.append(node("h2", "", label), ...group.map(event => card(event, onEvent, true)));
+    const section = node("section", index === 0 ? "agenda-band all-day-band" : "agenda-band");
+    const header = node("h2", "", label);
+    header.append(node("span", "event-count", group.length));
+    section.append(header, ...group.map(event => card(event, onEvent, true)));
     agenda.append(section);
   }
   if (!events.length && (loaded || preview)) agenda.append(node("p", "empty-agenda", "No events scheduled."));
   return agenda;
 }
 
+const mapStart = 8 * 60;
+const mapEnd = bands.at(-1).endMinutes;
+const mapPosition = time => (time - mapStart) / (mapEnd - mapStart);
+const labelOffsets = [0, -3, 3, -6, 6, -9, 9];
+const inMonthHeader = event => event.allDay || event.continuation || event.minutes < mapStart;
+
+function monthClock() {
+  const axis = node("div", "month-axis");
+  axis.setAttribute("aria-hidden", "true");
+  const clock = node("div", "month-clock");
+  clock.append(...bands.map(({ label }) => node("span", "", label)));
+  axis.append(clock);
+  return axis;
+}
+
+function monthPlot(day, events) {
+  const plot = node("span", "month-plot");
+  const lanes = [];
+  const placements = [];
+  for (const event of events) {
+    if (event.allDay) continue;
+    const start = event.continuation ? 0 : event.minutes;
+    const displayedEnd = event.displayEnd && new Date(event.displayEnd);
+    const end = !displayedEnd ? start : dateKey(displayedEnd) > day ? mapEnd
+      : displayedEnd.getHours() * 60 + displayedEnd.getMinutes();
+    if (start < mapStart && end <= mapStart) continue;
+    const from = Math.max(mapStart, start);
+    const to = Math.max(from, end);
+    const free = lanes.findIndex(ending => ending <= from);
+    const lane = free < 0 ? lanes.length : free;
+    lanes[lane] = to;
+    placements.push({ event, from, to, lane });
+  }
+  placements.forEach(({ event, from, to, lane }) => {
+    const block = node("span", "month-block");
+    setEventColor(block, event);
+    block.style.top = `${mapPosition(from) * 100}%`;
+    block.style.height = `${(mapPosition(to) - mapPosition(from)) * 100}%`;
+    block.style.insetInlineStart = `${100 * lane / lanes.length}%`;
+    block.style.width = `${100 / lanes.length}%`;
+    plot.append(block);
+  });
+  placements.sort((a, b) => (b.to - b.from) - (a.to - a.from));
+  for (const { event, from } of placements) {
+    const name = node("span", "month-event-name");
+    setEventColor(name, event);
+    appendEventName(name, event);
+    name.dataset.position = mapPosition(from);
+    plot.append(name);
+  }
+  return plot;
+}
+
 function monthView({ selected, range, groups, today, onDay }) {
   const month = node("div", "month");
+  month.style.setProperty("--am-end", `${100 * mapPosition(bands[0].endMinutes)}%`);
+  month.style.setProperty("--pm-end", `${100 * mapPosition(bands[1].endMinutes)}%`);
   const days = keysBetween(range.start, range.end);
-  for (const day of days.slice(0, 7)) month.append(node("span", "band", weekday.format(localDate(day))));
-  for (const day of days) {
-    const date = localDate(day);
-    const button = dayButton(day, today, onDay, "month-date" + (selected.slice(0, 7) === day.slice(0, 7) ? "" : " outside"));
-    const events = groups.get(day) || [];
-    button.append(node("span", "", date.getDate()));
-    if (events.length) {
-      button.setAttribute("aria-label", `${dateTitle.format(date)}, ${events.length} ${events.length === 1 ? "event" : "events"}`);
-      const dots = node("span", "dots");
-      dots.setAttribute("aria-hidden", "true");
-      for (const event of events.slice(0, 6)) {
-        const dot = node("i");
-        dot.style.setProperty("--event-color", event.color);
-        dots.append(dot);
+  const weekdays = node("div", "month-weekdays");
+  weekdays.append(node("span", "band"));
+  for (const day of days.slice(0, 7)) weekdays.append(node("span", "band", weekday.format(localDate(day))));
+  month.append(weekdays);
+  for (let start = 0; start < days.length; start += 7) {
+    const dates = days.slice(start, start + 7).map(day => ({ day, events: displayEvents(groups.get(day)) }));
+    const headerLines = Math.max(...dates.map(({ events }) => events.filter(inMonthHeader).length));
+    const week = node("div", "month-week");
+    week.style.setProperty("--header-lines", headerLines);
+    week.append(monthClock());
+    for (const { day, events } of dates) {
+      const outside = selected.slice(0, 7) === day.slice(0, 7) ? "" : " outside";
+      const button = dayButton(day, today, onDay, "month-date" + outside);
+      const early = events.filter(event => !event.allDay && inMonthHeader(event)).length;
+      const earlyLabel = early ? `, ${early} before 8 AM` : "";
+      button.setAttribute("aria-label", `${dateTitle.format(localDate(day))}, ${countText(events.length)}${earlyLabel}`);
+      const heading = node("span", "month-day-heading");
+      heading.append(node("b", "", localDate(day).getDate()), node("span", "event-count", events.length || ""));
+      const header = node("span", "month-day-header");
+      header.append(heading);
+      for (const event of events.filter(inMonthHeader)) {
+        const name = node("span", "month-header-event");
+        setEventColor(name, event);
+        const prefix = event.allDay ? "" : event.continuation ? "↳ " : fullTime(event.minutes).replace(" AM", "a") + " ";
+        appendEventName(name, event, prefix);
+        header.append(name);
       }
-      if (events.length > 6) dots.append(node("span", "dot-more", `+${events.length - 6}`));
-      button.append(dots);
+      button.append(header, monthPlot(day, events));
+      week.append(button);
     }
-    month.append(button);
+    month.append(week);
   }
   return month;
 }
@@ -158,10 +305,12 @@ export function renderCalendar(container, mode, options) {
   container.replaceChildren(views[mode](options));
 }
 
-export function fitWeek(app, scroll) {
+export function fitCalendar(app, scroll) {
+  const budget = scroll.clientHeight - scroll.querySelector(".status-row").offsetHeight;
+  const month = app.querySelector(".month");
+  if (month) fitMonth(month, budget);
   const grid = app.querySelector(".matrix");
   if (!grid) return;
-  const budget = scroll.clientHeight - scroll.querySelector(".status-row").offsetHeight;
   grid.classList.remove("tight");
   grid.style.setProperty("--lines", "2");
   if (grid.offsetHeight > budget) grid.classList.add("tight");
@@ -177,10 +326,48 @@ export function fitWeek(app, scroll) {
   }
 }
 
-export function showDetails(dialog, event, labels) {
+function fitMonth(month, budget) {
+  const rows = [...month.querySelectorAll(".month-week")];
+  const headerHeight = month.querySelector(".month-weekdays").offsetHeight
+    + rows.reduce((height, row) => height + row.querySelector(".month-day-header").offsetHeight + 1, 0);
+  const height = Math.max(26, Math.floor((budget - headerHeight) / rows.length));
+  month.style.setProperty("--plot-height", `${height}px`);
+  month.classList.toggle("compact-clock", height < 30);
+  const lineHeight = 10;
+  const widths = [...month.querySelectorAll(".month-plot")].map(plot => [plot, plot.clientWidth]);
+  for (const [plot, width] of widths) {
+    const labels = [...plot.querySelectorAll(".month-event-name")];
+    const columns = width >= 66 && labels.length >= 4 ? 2 : 1;
+    const occupied = Array.from({ length: columns }, () => []);
+    for (const label of labels) {
+      const ideal = Math.min(height - lineHeight, Math.round(height * Number(label.dataset.position)));
+      let placement;
+      for (const offset of labelOffsets) {
+        const y = ideal + offset;
+        if (y < 0 || y + lineHeight > height) continue;
+        const column = occupied.findIndex(positions => positions.every(other => Math.abs(y - other) >= lineHeight));
+        if (column < 0) continue;
+        placement = { y, column };
+        break;
+      }
+      label.hidden = !placement;
+      if (placement) {
+        const { y, column } = placement;
+        occupied[column].push(y);
+        label.style.top = `${y}px`;
+        label.style.insetInlineStart = `${100 * column / columns}%`;
+        label.style.width = `${100 / columns}%`;
+      }
+    }
+  }
+}
+
+export function showDetails(dialog, event, labels, onEvent) {
   const body = dialog.querySelector("#detail-body");
-  const title = node("h2", "", event.originalTitle);
+  const title = node("h2");
+  appendTitle(title, event.originalTitle);
   title.id = "detail-title";
+  title.tabIndex = -1;
   const color = node("span", "calendar-tag");
   color.style.setProperty("--event-color", event.color);
   color.append(document.createTextNode(event.calendar));
@@ -207,6 +394,19 @@ export function showDetails(dialog, event, labels) {
   body.append(...lines.map(line => node("p", "detail-time", line)));
   if (event.location) body.append(node("p", "detail-location", event.location));
   if (event.description) body.append(node("p", "description", event.description));
+  if (event.birthdayCopies?.length) {
+    const copies = node("section", "birthday-copies");
+    copies.append(node("h3", "", "Also listed as"));
+    for (const copy of event.birthdayCopies) {
+      const button = node("button");
+      button.type = "button";
+      appendTitle(button, copy.originalTitle);
+      button.append(document.createTextNode(` · ${copy.calendar}`));
+      button.onclick = () => onEvent(copy);
+      copies.append(button);
+    }
+    body.append(copies);
+  }
   try {
     const url = new URL(event.link);
     if (url.protocol === "https:" && url.hostname === "calendar.google.com") {
@@ -217,7 +417,8 @@ export function showDetails(dialog, event, labels) {
       body.append(link);
     }
   } catch { /* Google sometimes omits a link. */ }
-  dialog.showModal();
+  if (dialog.open) title.focus();
+  else dialog.showModal();
 }
 
 export function labelPanel(schedule) {

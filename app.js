@@ -2,11 +2,11 @@ import { addDays, addMonths, dateKey, localDate, viewRange, keysBetween, normali
 import { apiOrigin, request, createPair } from "./calendar-api.js";
 import * as cache from "./calendar-cache.js";
 import { demoData } from "./demo.js";
-import { fitWeek, heading, renderCalendar, showDetails, labelPanel } from "./calendar-view.js";
+import { fitCalendar, heading, renderCalendar, showDetails, labelPanel } from "./calendar-view.js";
 import { startShell } from "./pwa.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v7";
+const APP_V = "gcal-v9";
 const REFRESH_MS = 5 * 60 * 1000;
 const $ = id => document.getElementById(id);
 const scroll = $("scroll");
@@ -84,7 +84,7 @@ function paint() {
   const focused = document.activeElement;
   const y = scroll.scrollTop;
   const preview = !session;
-  const source = preview ? demoData(selected, fixture || "typical") : null;
+  const source = preview ? demoData(selected, fixture || "typical", mode === "month" ? range : null) : null;
   const shown = preview ? normalize(source.events, source.calendars, null, range) : groups;
   const title = heading(mode, selected, range);
   $("title").textContent = title;
@@ -98,7 +98,7 @@ function paint() {
     onEvent: openEvent,
   });
   renderStatus();
-  fitWeek(app, scroll);
+  fitCalendar(app, scroll);
   scroll.scrollTop = y;
   if (focused?.isConnected === false && focused.getAttribute("aria-label")) {
     const label = focused.getAttribute("aria-label");
@@ -110,10 +110,10 @@ async function openEvent(event) {
   const dialog = $("details");
   const token = session;
   const owned = calendars.some(calendar => calendar.id === event.calendarId && calendar.accessRole === "owner");
-  if (!token || !owned || !event.colorEditable) { showDetails(dialog, event); return; }
+  if (!token || !owned || !event.colorEditable) { showDetails(dialog, event, null, openEvent); return; }
 
   const { panel, choices, status, show } = labelPanel(event);
-  showDetails(dialog, event, panel);
+  showDetails(dialog, event, panel, openEvent);
   if (!navigator.onLine) { status.textContent = "Go online to change the color."; return; }
   status.textContent = "Loading color labels…";
   const current = () => dialog.open && panel.isConnected && session === token;
@@ -294,7 +294,7 @@ async function refresh() {
       lastRefresh = result.saved;
       issue = "";
       if (changed || (mode === "day" && !app.querySelector(".event"))) paint();
-      else { renderStatus(); fitWeek(app, scroll); }
+      else { renderStatus(); fitCalendar(app, scroll); }
       renderSettings();
       if (mode !== "month") {
         const adjacent = { start: addDays(bounds.start, -7), end: addDays(bounds.end, 7) };
@@ -491,7 +491,7 @@ scroll.addEventListener("touchend", event => {
     step(dx > 0 ? -1 : 1);
   }
 }, { passive: false });
-new ResizeObserver(() => fitWeek(app, scroll)).observe(scroll);
+new ResizeObserver(() => fitCalendar(app, scroll)).observe(scroll);
 window.addEventListener("online", () => { pollPair(); refresh(); });
 window.addEventListener("offline", renderStatus);
 settings.addEventListener("close", () => window.InstallHint.hide());

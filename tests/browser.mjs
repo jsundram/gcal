@@ -90,7 +90,11 @@ try {
   await page.goto(root + "?demo=empty");
   await page.waitForSelector(".event");
   assert.equal(await page.locator(".event").count(), 1);
-  assert.ok(await page.locator(".event-text").evaluate(el => el.clientHeight === el.scrollHeight && el.clientHeight > 32));
+  const sparseTitle = await page.locator(".event-text").evaluate(el => ({
+    visible: el.clientHeight, content: el.scrollHeight, lines: getComputedStyle(el).getPropertyValue("--lines"),
+  }));
+  assert.equal(sparseTitle.visible, sparseTitle.content, JSON.stringify(sparseTitle));
+  assert.ok(sparseTitle.visible >= 32, JSON.stringify(sparseTitle));
   await page.screenshot({ path: join(output, "week-402-empty.png") });
   await page.goto(root + "?demo=busy");
   await page.waitForSelector(".event");
@@ -101,6 +105,38 @@ try {
   assert.ok(await page.getByRole("button", { name: "Week", exact: true }).evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
   await page.locator(".scroll").evaluate(el => el.scrollTop = 0);
   await page.screenshot({ path: join(output, "week-402-busy.png") });
+  const firstDay = page.locator(".week-row").first();
+  assert.equal(await firstDay.locator(".birthday-name").textContent(), "Jen");
+  assert.equal(await firstDay.getByText("Early train", { exact: true }).evaluate(node => node.tagName), "S");
+  await firstDay.locator(".day-label").click();
+  assert.equal(await page.locator(".agenda .birthday-name").textContent(), "Jen");
+  const birthday = page.locator(".agenda .event").filter({ has: page.locator(".birthday-name") });
+  await birthday.click();
+  await page.getByRole("button", { name: /Jennifer Example’s birthday/ }).click();
+  assert.match(await page.locator("#detail-title").textContent(), /Jennifer Example’s birthday/);
+  await page.getByRole("button", { name: "Close event details" }).click();
+  await page.getByRole("button", { name: "Month", exact: true }).click();
+  assert.equal(await page.locator(".month-week").count(), 6);
+  const monthBands = page.locator(".month-clock").first().locator("span");
+  assert.deepEqual(await monthBands.allTextContents(), ["AM", "PM", "EVE"]);
+  assert.deepEqual(await page.locator(".month").evaluate(month => [
+    month.style.getPropertyValue("--am-end"), month.style.getPropertyValue("--pm-end"),
+  ]), ["25%", "56.25%"]);
+  const monthDay = page.getByRole("button", { name: /Monday, November 30, 2026.*before 8 AM/ });
+  assert.equal(await monthDay.locator(".birthday-name").textContent(), "Jen");
+  assert.equal(await monthDay.locator(".month-header-event s").textContent(), "Early train");
+  assert.ok(await monthDay.locator(".month-block").count() > 0);
+  await page.setViewportSize({ width: 844, height: 390 });
+  assert.equal(await monthBands.evaluateAll(labels => {
+    const boxes = labels.map(label => label.getBoundingClientRect());
+    return boxes.every((box, index) => box.height > 0 && (!index || boxes[index - 1].bottom <= box.top));
+  }), true);
+  const monthWidth = await page.locator(".month").evaluate(month => month.getBoundingClientRect().width);
+  assert.equal(monthWidth, 844);
+  await monthDay.click();
+  await page.getByRole("button", { name: /Early train/ }).click();
+  assert.equal(await page.locator("#detail-title s").textContent(), "6:30 am Early train");
+  assert.match(await page.locator("#detail-body").textContent(), /Google Calendar/);
   await context.close();
 
   const live = await browser.newContext({ viewport: { width: 402, height: 874 }, timezoneId: "America/New_York" });
@@ -154,12 +190,14 @@ try {
     await testPage.emulateMedia({ colorScheme });
     const renderedColors = await testPage.locator(".event").evaluateAll(cards => cards.map(card => {
       const style = getComputedStyle(card);
-      return { source: style.getPropertyValue("--event-color").trim(), fill: style.backgroundColor, accent: style.borderLeftColor };
+      return { source: style.getPropertyValue("--event-color").trim(), fill: style.backgroundColor,
+        border: style.borderLeftWidth, ink: getComputedStyle(card.querySelector(".event-time")).color };
     }));
     assert.deepEqual(renderedColors.map(card => card.source), ["#ed4030", "#b9a5ef"]);
     assert.match(renderedColors[0].fill, /^rgba\(237, 64, 48, 0\.32/);
     assert.match(renderedColors[1].fill, /^rgba\(185, 165, 239, 0\.32/);
-    assert.notEqual(renderedColors[0].accent, renderedColors[1].accent);
+    assert.ok(renderedColors.every(card => card.border === "0px"));
+    assert.notEqual(renderedColors[0].ink, renderedColors[1].ink);
   }
   const titleRange = testPage.getByRole("button", { name: "11:00 AM–1:45 PM, Music session" });
   assert.equal(await titleRange.locator(".event-time").textContent(), "11–145");

@@ -1,7 +1,7 @@
 export const bands = [
-  { label: "AM", hours: "before noon" },
-  { label: "PM", hours: "noon – 5" },
-  { label: "EVE", hours: "5 – midnight" },
+  { label: "AM", hours: "before noon", endMinutes: 12 * 60 },
+  { label: "PM", hours: "noon – 5", endMinutes: 17 * 60 },
+  { label: "EVE", hours: "5 – midnight", endMinutes: 24 * 60 },
 ];
 
 const pad = number => String(number).padStart(2, "0");
@@ -96,7 +96,7 @@ export function compactTime(minutes, tentative = false) {
   return `${hour}${minutes % 60 ? pad(minutes % 60) : ""}${tentative ? "?" : ""}`;
 }
 
-export const bandOf = minutes => minutes < 720 ? 0 : minutes < 1020 ? 1 : 2;
+export const bandOf = minutes => minutes < bands[0].endMinutes ? 0 : minutes < bands[1].endMinutes ? 1 : 2;
 
 export function fullTime(minutes) {
   const hour = Math.floor(minutes / 60) % 12 || 12;
@@ -140,8 +140,9 @@ export function normalize(events, calendars, colors, range) {
     const first = isDate ? event.start.date : dateKey(recordedStart);
     const next = addDays(first, 1);
     const recordedMinutes = isDate ? undefined : clockMinutes(recordedStart);
+    const struck = /^~~([\s\S]+?)~~$/.exec(originalTitle);
     const parsed = !isDate || (event.end?.date || next) === next
-      ? parseTimePrefix(originalTitle, recordedMinutes) : null;
+      ? parseTimePrefix(struck?.[1] ?? originalTitle, recordedMinutes) : null;
     const inferred = isDate && Boolean(parsed);
     const allDay = isDate && !inferred;
     const minutes = parsed?.minutes ?? recordedMinutes;
@@ -155,7 +156,8 @@ export function normalize(events, calendars, colors, range) {
     if (parsed?.endMinutes != null) shownEnd = atClock(first, parsed.endMinutes);
     const until = allDay ? (event.end?.date || next)
       : shownEnd > shownStart ? addDays(dateKey(new Date(+shownEnd - 1)), 1) : next;
-    const title = parsed ? (parsed.title || "(Untitled event)") : originalTitle;
+    const parsedTitle = parsed?.title || "(Untitled event)";
+    const title = !parsed ? originalTitle : struck ? `~~${parsedTitle}~~` : parsedTitle;
     const titleTime = Boolean(parsed && (inferred || +shownStart !== +recordedStart || +shownEnd !== +recordedEnd));
     const tentative = event.status === "tentative" || attending?.responseStatus === "tentative" || Boolean(parsed?.tentative);
     const base = {
