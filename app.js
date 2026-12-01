@@ -6,7 +6,7 @@ import { fitWeek, heading, renderCalendar, showDetails, labelPanel } from "./cal
 import { startShell } from "./pwa.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v5";
+const APP_V = "gcal-v6";
 const REFRESH_MS = 5 * 60 * 1000;
 const $ = id => document.getElementById(id);
 const scroll = $("scroll");
@@ -157,7 +157,7 @@ async function openEvent(event) {
         const stored = cache.updateEvent(event.id, changes).catch(() => {});
         for (const [key, events] of groups) groups.set(key, events.map(item => item.id === event.id ? { ...item, ...changes } : item));
         if (current()) {
-          for (const choice of choices.children) choice.setAttribute("aria-pressed", String(choice === button));
+          for (const choice of choices.querySelectorAll("button[aria-pressed]")) choice.setAttribute("aria-pressed", String(choice === button));
           panel.parentNode.querySelector(".calendar-tag").style.setProperty("--event-color", saved.color);
           status.textContent = "Color saved.";
         }

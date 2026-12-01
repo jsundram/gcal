@@ -108,21 +108,32 @@ try {
   await testPage.clock.setFixedTime(new Date("2026-11-30T14:30:00-05:00"));
   const calendar = { id: "mock", summary: "Test", accessRole: "owner", selected: true, backgroundColor: "#ed4030" };
   const colors = { event: { 1: { background: "#55a899" } } };
-  let recolored = false;
+  let recolored;
+  let revision = 0;
   const music = { id: "music", name: "Music", backgroundColor: "#d2a821" };
+  const coral = { id: "coral", backgroundColor: "#ee7d73" };
+  const violet = { id: "violet", name: " ", backgroundColor: "#ab47bc" };
+  const palette = [
+    "#7c4dff", "#3367d6", "#16a765", "#1a9c9b", "#8d6e63", "#616161",
+    "#f09300", "#f6bf26", "#b4a82d", "#76a542", "#e46b44", "#f4511e",
+    "#c63527", "#b93280", "#8567af", "#6b7bc3", "#9ca8b6", "#c5cad1",
+  ];
+  const labels = [music, coral, violet, ...palette.map(color => ({ id: color, backgroundColor: color }))];
   await live.route("https://mini.tail8b0808.ts.net:9443/**", route => {
     const path = new URL(route.request().url()).pathname;
     const headers = { "Access-Control-Allow-Origin": "http://127.0.0.1:" + port };
     if (path === "/api/calendars") return route.fulfill({ json: { calendars: [calendar], colors }, headers });
-    if (path === "/api/event-labels") return route.fulfill({ json: { labels: [music], canRecolor: true }, headers });
+    if (path === "/api/event-labels") return route.fulfill({ json: { labels, canRecolor: true }, headers });
     if (path === "/api/event-color") {
-      assert.deepEqual(route.request().postDataJSON(), { calendarId: "mock", eventId: "example", etag: '"before"', labelId: "music" });
-      recolored = true;
-      return route.fulfill({ json: { etag: '"after"', labelId: "music", color: music.backgroundColor }, headers });
+      const next = [music, coral][revision];
+      assert.deepEqual(route.request().postDataJSON(), { calendarId: "mock", eventId: "example", etag: `"${revision}"`, labelId: next.id });
+      recolored = next;
+      revision++;
+      return route.fulfill({ json: { etag: `"${revision}"`, labelId: next.id, color: next.backgroundColor }, headers });
     }
     if (path === "/api/events") return route.fulfill({ json: { events: [{
-      id: "example", calendarId: "mock", etag: recolored ? '"after"' : '"before"',
-      ...(recolored ? { eventLabelId: music.id, labelColor: music.backgroundColor } : {}), summary: "9am? Example calendar appointment",
+      id: "example", calendarId: "mock", etag: `"${revision}"`,
+      ...(recolored ? { eventLabelId: recolored.id, labelColor: recolored.backgroundColor } : {}), summary: "9am? Example calendar appointment",
       start: { date: "2026-11-30" }, end: { date: "2026-12-01" }, description: "<img src=z onerror=alert(1)>",
     }, {
       id: "override", calendarId: "mock", colorId: "1", labelColor: "#b9a5ef", summary: "Explicit event color",
@@ -157,6 +168,17 @@ try {
   await testPage.getByText("Color saved.", { exact: true }).waitFor();
   assert.equal(await testPage.getByRole("button", { name: "Music", exact: true }).getAttribute("aria-pressed"), "true");
   assert.equal(await testPage.locator(".event").first().evaluate(card => card.style.getPropertyValue("--event-color")), music.backgroundColor);
+  const generic = testPage.getByRole("group", { name: "Other colors", exact: true });
+  assert.equal(await generic.getByRole("button").count(), 20);
+  assert.equal(await generic.textContent(), "");
+  assert.ok(await generic.evaluate(grid => grid.scrollWidth === grid.clientWidth && grid.offsetHeight < 170));
+  await testPage.screenshot({ path: join(output, "color-picker-402-dark.png") });
+  const swatch = generic.getByRole("button", { name: `Color swatch 1 (${coral.backgroundColor})`, exact: true });
+  await swatch.click();
+  await testPage.getByText("Color saved.", { exact: true }).waitFor();
+  assert.equal(await swatch.getAttribute("aria-pressed"), "true");
+  assert.equal(await testPage.getByRole("button", { name: "Music", exact: true }).getAttribute("aria-pressed"), "false");
+  assert.equal(await testPage.locator(".event").first().evaluate(card => card.style.getPropertyValue("--event-color")), coral.backgroundColor);
   await testPage.getByRole("button", { name: "Close event details" }).click();
   await testPage.waitForFunction(() => navigator.serviceWorker.controller);
   await testPage.waitForFunction(async () => {
@@ -167,7 +189,7 @@ try {
   await live.setOffline(true);
   await testPage.reload();
   await testPage.waitForSelector(".event");
-  assert.equal(await testPage.locator(".event").first().evaluate(card => card.style.getPropertyValue("--event-color")), music.backgroundColor);
+  assert.equal(await testPage.locator(".event").first().evaluate(card => card.style.getPropertyValue("--event-color")), coral.backgroundColor);
   console.log(`Cached calendar card visible offline within ${Math.round(await testPage.evaluate(() => performance.now()))} ms`);
   const currentWeek = await testPage.locator("h1").textContent();
   const navigationStart = await testPage.evaluate(() => performance.now());

@@ -215,17 +215,32 @@ export function labelPanel(schedule) {
   return {
     panel, choices, status,
     show(labels, current, choose) {
-      choices.replaceChildren(...labels.map(label => {
-        const button = node("button", "label-choice");
+      const named = node("div", "named-labels");
+      const swatches = node("div", "label-swatches");
+      swatches.setAttribute("role", "group");
+      swatches.setAttribute("aria-label", "Other colors");
+
+      for (const label of labels) {
+        const name = label.name?.trim();
+        const button = node("button", name ? "label-choice" : "label-choice label-swatch");
         const dot = node("i");
         dot.style.backgroundColor = label.backgroundColor;
         dot.setAttribute("aria-hidden", "true");
         button.type = "button";
         button.setAttribute("aria-pressed", String(label.id === current));
-        button.append(dot, document.createTextNode(label.name || label.backgroundColor));
+        button.append(dot);
+        if (name) button.append(document.createTextNode(name));
+        else button.setAttribute("aria-label", `Color swatch ${swatches.childElementCount + 1} (${label.backgroundColor})`);
         button.onclick = () => choose(label, button);
-        return button;
-      }));
+        (name ? named : swatches).append(button);
+      }
+
+      choices.replaceChildren();
+      if (named.childElementCount) choices.append(named);
+      if (swatches.childElementCount) {
+        if (named.childElementCount) choices.append(node("p", "swatch-heading", "Other colors"));
+        choices.append(swatches);
+      }
     },
   };
 }
