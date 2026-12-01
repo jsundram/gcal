@@ -16,8 +16,9 @@ test("explicit leading title times, tentative markers and ambiguous numbers", ()
     ["7pm", 1140, false], ["7 PM", 1140, false], ["7:30pm", 1170, false],
     ["730pm", 1170, false], ["9am", 540, false], ["9:15 AM", 555, false],
     ["5pm?", 1020, true], ["5? pm", 1020, true], ["12am", 0, false], ["12pm", 720, false],
+    ["7 p.m.", 1140, false], ["noon", 720, false], ["midnight", 0, false],
   ]) assert.deepEqual(parseTimePrefix(prefix + " Sound check"), { minutes, tentative, title: "Sound check" });
-  for (const title of ["7 Quartets", "Op. 76", "2026 Conference", "Around 7pm dinner", "177pm", "13pm", "9:60 AM", "7pms"]) {
+  for (const title of ["7 Quartets", "7–8 Quartets", "2026-11-30 Meeting", "Op. 76", "2026 Conference", "Around 7pm dinner", "177pm", "13pm", "9:60 AM", "7pms"]) {
     assert.equal(parseTimePrefix(title), null);
   }
 });
@@ -49,13 +50,44 @@ test("all-day range, inferred appointment, and true timed title normalization", 
   assert.equal(groups.get(start)[0].allDay, true);
   assert.deepEqual(groups.get(next).map(event => [event.title, event.band, event.continuation, event.tentative]), [
     ["7pm Fair", -1, true, false], ["Gate pickup", 2, false, true],
-    ["Concert", 2, false, false], ["8pm Reception", 2, false, false],
+    ["Concert", 2, false, false], ["Reception", 2, false, false],
   ]);
   assert.equal(groups.get(next)[1].inferred, true);
   assert.equal(groups.get(next)[1].end.date, end);
   assert.equal(groups.get(end).length, 1);
   assert.equal(groups.get(end)[0].continuation, true);
   assert.equal(groups.get(end)[0].band, 0);
+});
+
+test("title times override recorded times and ranges can set the end", () => {
+  const day = "2026-12-04";
+  const saturday = addDays(day, 1);
+  const events = [
+    timed("evening", "7 p.m. Concert", day + "T08:00:00-05:00", day + "T09:15:00-05:00"),
+    timed("range", "11am-1:45pm Rehearsal", day + "T15:30:00-05:00", day + "T16:00:00-05:00"),
+    timed("later", "6:55pm Dinner", day + "T18:59:00-05:00", day + "T20:00:00-05:00"),
+    allDay("overnight", "11pm to 1:30am Sound check", day),
+    timed("other", "7 Quartets", day + "T08:00:00-05:00", day + "T09:00:00-05:00"),
+  ];
+  const result = normalize(events, [cal], {}, viewRange("week", day));
+  assert.deepEqual(result.get(day).map(event => [event.title, event.band, event.minutes]), [
+    ["7 Quartets", 0, 480], ["Rehearsal", 0, 660], ["Dinner", 2, 1135],
+    ["Concert", 2, 1140], ["Sound check", 2, 1380],
+  ]);
+  const [, rehearsal, , concert, overnight] = result.get(day);
+  assert.equal(rehearsal.displayEnd, "2026-12-04T18:45:00.000Z");
+  assert.equal(rehearsal.titleEndMinutes, 825);
+  assert.equal(concert.displayStart, "2026-12-05T00:00:00.000Z");
+  assert.equal(concert.displayEnd, "2026-12-05T01:15:00.000Z");
+  assert.equal(concert.start.dateTime, day + "T08:00:00-05:00");
+  assert.equal(concert.titleTime, true);
+  assert.equal(overnight.displayEnd, "2026-12-05T06:30:00.000Z");
+  assert.equal(result.get(saturday)[0].continuation, true);
+  for (const [prefix, reference, minutes, endMinutes] of [
+    ["11 to 1:45", 660, 660, 825], ["11 to 1:45", 1380, 1380, 1545],
+    ["11–1:45pm", 900, 660, 825], ["23:30–01:15", 900, 1410, 1515],
+  ]) assert.deepEqual(parseTimePrefix(prefix + " Session", reference), { minutes, endMinutes, tentative: false, title: "Session" });
+  assert.equal(parseTimePrefix("08:30 Session", 1200).minutes, 510);
 });
 
 test("calendar overrides, cancelled updates, duplicate instances and declined invitations", () => {

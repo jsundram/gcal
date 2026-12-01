@@ -136,7 +136,7 @@ try {
       ...(recolored ? { eventLabelId: recolored.id, labelColor: recolored.backgroundColor } : {}), summary: "9am? Example calendar appointment",
       start: { date: "2026-11-30" }, end: { date: "2026-12-01" }, description: "<img src=z onerror=alert(1)>",
     }, {
-      id: "override", calendarId: "mock", colorId: "1", labelColor: "#b9a5ef", summary: "Explicit event color",
+      id: "override", calendarId: "mock", colorId: "1", labelColor: "#b9a5ef", summary: "11am–1:45pm Music session",
       start: { dateTime: "2026-11-30T13:00:00-05:00" }, end: { dateTime: "2026-11-30T14:00:00-05:00" },
     }] }, headers });
     if (path === "/auth/logout") return route.fulfill({ json: { connected: false }, headers });
@@ -161,6 +161,13 @@ try {
     assert.match(renderedColors[1].fill, /^rgba\(185, 165, 239, 0\.32/);
     assert.notEqual(renderedColors[0].accent, renderedColors[1].accent);
   }
+  const titleRange = testPage.getByRole("button", { name: "11:00 AM–1:45 PM, Music session" });
+  assert.equal(await titleRange.locator(".event-time").textContent(), "11–145");
+  assert.equal(await titleRange.evaluate(card => card.parentElement.getAttribute("aria-label")), "AM");
+  await titleRange.click();
+  assert.match(await testPage.getByText(/^Displayed · /).textContent(), /11:00 AM.*1:45 PM/);
+  assert.match(await testPage.getByText(/^Google Calendar · /).textContent(), /1:00 PM.*2:00 PM/);
+  await testPage.getByRole("button", { name: "Close event details" }).click();
   await testPage.locator(".event").first().click();
   assert.equal(await testPage.locator(".description").textContent(), "<img src=z onerror=alert(1)>");
   assert.equal(await testPage.locator(".description img").count(), 0);

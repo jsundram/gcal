@@ -19,10 +19,17 @@ export function heading(mode, selected, { start, end }) {
   return shortDate.formatRange(localDate(start), localDate(addDays(end, -1)));
 }
 
+function eventTime(event, compact = false) {
+  const start = compact ? compactTime(event.minutes, event.tentative) : fullTime(event.minutes);
+  if (event.titleEndMinutes == null) return start;
+  const end = event.titleEndMinutes % 1440;
+  return start + "–" + (compact ? compactTime(end) : fullTime(end));
+}
+
 function timeDescription(event) {
   if (event.allDay) return event.continuation ? "All day, continued" : "All day";
   if (event.continuation) return "Continues from previous day";
-  return fullTime(event.minutes) + (event.tentative ? ", tentative" : "");
+  return eventTime(event) + (event.tentative ? ", tentative" : "");
 }
 
 function card(event, onEvent, agenda = false) {
@@ -31,18 +38,19 @@ function card(event, onEvent, agenda = false) {
   button.style.setProperty("--event-color", event.color);
   // Use an alpha hex color so card backgrounds render without color-mix() support.
   button.style.setProperty("--event-tint", event.color + "52");
-  button.setAttribute("aria-label", `${timeDescription(event)}, ${event.originalTitle}`);
+  button.setAttribute("aria-label", `${timeDescription(event)}, ${event.title}`);
   const text = node("span", "event-text");
   const time = event.allDay ? (event.continuation ? "↳ All day" : "All day")
     : event.continuation ? "↳"
-    : agenda ? fullTime(event.minutes) + (event.tentative ? "?" : "")
-    : compactTime(event.minutes, event.tentative);
+    : agenda ? eventTime(event) + (event.tentative ? "?" : "") : eventTime(event, true);
   text.append(node("span", "event-time", time), document.createTextNode("\u00a0" + event.title));
   button.append(text);
   if (agenda) {
     const info = [event.location];
-    if (!event.allDay && !event.inferred && event.end?.dateTime) {
-      const duration = (Date.parse(event.end.dateTime) - Date.parse(event.start.dateTime)) / 60000;
+    const end = event.displayEnd || event.end?.dateTime;
+    const start = event.displayStart || event.start?.dateTime;
+    if (end && start) {
+      const duration = (Date.parse(end) - Date.parse(start)) / 60000;
       if (duration > 0) {
         const hours = Math.floor(duration / 60), minutes = Math.floor(duration % 60);
         info.unshift([hours && hours + "h", minutes && minutes + "m"].filter(Boolean).join(" "));
@@ -181,10 +189,17 @@ export function showDetails(dialog, event, labels) {
     const start = dateTitle.format(localDate(event.start.date));
     const last = event.end?.date ? addDays(event.end.date, -1) : event.start.date;
     lines.push(last === event.start.date ? start : start + " – " + dateTitle.format(localDate(last)));
-    lines.push(event.inferred ? `Entered as all day · ${fullTime(event.minutes)} inferred from title` : "All day");
+    lines.push(event.inferred ? `Time in title · ${eventTime(event)}` : "All day");
+    if (event.inferred) lines.push("Google Calendar · All day");
   } else {
-    const start = dateTime.format(new Date(event.start.dateTime));
-    lines.push(event.end?.dateTime ? start + " – " + dateTime.format(new Date(event.end.dateTime)) : start);
+    const formatRange = (start, end) => dateTime.format(new Date(start))
+      + (end ? " – " + dateTime.format(new Date(end)) : "");
+    if (event.titleTime) {
+      lines.push("Displayed · " + formatRange(event.displayStart, event.displayEnd));
+      lines.push("Google Calendar · " + formatRange(event.start.dateTime, event.end?.dateTime));
+    } else {
+      lines.push(formatRange(event.start.dateTime, event.end?.dateTime));
+    }
   }
   if (event.tentative) lines.push("Tentative");
   body.replaceChildren(title, color);

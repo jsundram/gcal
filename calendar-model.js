@@ -48,14 +48,47 @@ export function keysBetween(start, end) {
   return keys;
 }
 
-export function parseTimePrefix(title) {
-  const match = /^(\d{1,2})(?::?(\d{2}))?\s*(\?)?\s*(am|pm)(\?)?(?=\s|$|[:–—])(?:\s*[:–—]\s*|\s*)/i.exec(title);
+const clockPrefix = /^(\d{1,2})(?:(:)(\d{2})|(\d{2}))?(\s*\?)?(?:\s*([ap])\.?\s*m\.?)?(\s*\?)?(?=\s|$|[:–—,-])/i;
+const dayMinutes = 24 * 60;
+
+function readClock(text) {
+  const named = /^(noon|midnight)(\?)?(?=\s|$|[:–—,-])/i.exec(text);
+  if (named) return {
+    options: [named[1].toLowerCase() === "noon" ? 720 : 0],
+    explicit: true, tentative: Boolean(named[2]), rest: text.slice(named[0].length),
+  };
+  const match = clockPrefix.exec(text);
   if (!match) return null;
-  const [, hourText, minuteText, before, meridiem, after] = match;
-  const hour = Number(hourText), minute = Number(minuteText || 0);
-  if (hour < 1 || hour > 12 || minute > 59) return null;
-  const minutes = (hour % 12 + (meridiem.toLowerCase() === "pm" ? 12 : 0)) * 60 + minute;
-  return { minutes, tentative: Boolean(before || after), title: title.slice(match[0].length).trim() };
+  const [, hours, colon, minutes, compact, before, meridiem, after] = match;
+  const hour = Number(hours);
+  const minute = Number(minutes || compact || 0);
+  if (minute > 59 || (meridiem ? hour < 1 || hour > 12 : hour > 23 || compact)) return null;
+  const am = (hour % 12) * 60 + minute;
+  const options = meridiem ? [am + (meridiem.toLowerCase() === "p" ? 720 : 0)]
+    : hour === 0 || hour > 12 || (colon && hours.startsWith("0")) ? [hour * 60 + minute] : [am, am + 720];
+  return { options, explicit: Boolean(meridiem || colon), tentative: Boolean(before || after), rest: text.slice(match[0].length) };
+}
+
+export function parseTimePrefix(title, reference = 9 * 60) {
+  const start = readClock(title.trimStart());
+  if (!start) return null;
+  const separator = /^\s*(?:[-–—]|to\b)\s*(?=\d|noon\b|midnight\b)/i.exec(start.rest);
+  const end = separator ? readClock(start.rest.slice(separator[0].length)) : null;
+  const clean = rest => rest.replace(/^\s*[:–—,-]?\s*/, "").trim();
+  const distance = value => Math.abs(value - reference);
+  if (end && (start.explicit || end.explicit)) {
+    const ranges = start.options.flatMap(minutes => end.options.map(last => ({
+      minutes, endMinutes: last < minutes ? last + dayMinutes : last,
+    })));
+    // The shortest valid interval determines an omitted AM/PM. A recorded start
+    // breaks ties between two otherwise identical half-day intervals.
+    ranges.sort((a, b) => (a.endMinutes - a.minutes) - (b.endMinutes - b.minutes)
+      || distance(a.minutes) - distance(b.minutes));
+    return { ...ranges[0], tentative: start.tentative || end.tentative, title: clean(end.rest) };
+  }
+  if (!start.explicit) return null;
+  const minutes = start.options.sort((a, b) => distance(a) - distance(b))[0];
+  return { minutes, tentative: start.tentative, title: clean(start.rest) };
 }
 
 export function compactTime(minutes, tentative = false) {
@@ -71,6 +104,11 @@ export function fullTime(minutes) {
 }
 
 const clockMinutes = date => date.getHours() * 60 + date.getMinutes();
+function atClock(day, minutes) {
+  const date = localDate(day);
+  date.setHours(Math.floor(minutes / 60), minutes % 60);
+  return date;
+}
 const hex = color => typeof color === "string" && /^#[\da-f]{6}$/i.test(color);
 
 export function eventColor(event, calendar, colors) {
@@ -94,34 +132,40 @@ export function normalize(events, calendars, colors, range) {
     if (event.status === "cancelled" || attending?.responseStatus === "declined") continue;
     const calendar = byId.get(event.calendarId);
     const originalTitle = event.summary?.trim() || "(Untitled event)";
-    const parsed = parseTimePrefix(originalTitle);
     const isDate = Boolean(event.start?.date);
-    let first, until, minutes, inferred = false;
-    if (isDate) {
-      first = event.start.date;
-      until = event.end?.date || addDays(first, 1);
-      if (parsed && until === addDays(first, 1)) {
-        inferred = true;
-        minutes = parsed.minutes;
-      }
-    } else {
-      const start = new Date(event.start?.dateTime);
-      const end = new Date(event.end?.dateTime);
-      if (!Number.isFinite(+start)) continue;
-      first = dateKey(start);
-      minutes = clockMinutes(start);
-      until = addDays(first, 1);
-      if (end > start) until = addDays(dateKey(new Date(+end - 1)), 1);
+    const recordedStart = isDate ? null : new Date(event.start?.dateTime);
+    const rawEnd = isDate ? null : new Date(event.end?.dateTime);
+    if (!isDate && !Number.isFinite(+recordedStart)) continue;
+    const recordedEnd = rawEnd > recordedStart ? rawEnd : null;
+    const first = isDate ? event.start.date : dateKey(recordedStart);
+    const next = addDays(first, 1);
+    const recordedMinutes = isDate ? undefined : clockMinutes(recordedStart);
+    const parsed = !isDate || (event.end?.date || next) === next
+      ? parseTimePrefix(originalTitle, recordedMinutes) : null;
+    const inferred = isDate && Boolean(parsed);
+    const allDay = isDate && !inferred;
+    const minutes = parsed?.minutes ?? recordedMinutes;
+    let shownStart = recordedStart;
+    let shownEnd = recordedEnd;
+    if (parsed && (inferred || minutes !== recordedMinutes)) {
+      shownStart = atClock(first, minutes);
+      // A title with only a start time keeps a timed event's recorded duration.
+      shownEnd = shownEnd ? new Date(+shownStart + (+recordedEnd - +recordedStart)) : null;
     }
-    const match = inferred || (!isDate && parsed?.minutes === minutes);
-    const title = match && parsed.title ? parsed.title : originalTitle;
-    const tentative = event.status === "tentative" || attending?.responseStatus === "tentative" || Boolean(match && parsed?.tentative);
+    if (parsed?.endMinutes != null) shownEnd = atClock(first, parsed.endMinutes);
+    const until = allDay ? (event.end?.date || next)
+      : shownEnd > shownStart ? addDays(dateKey(new Date(+shownEnd - 1)), 1) : next;
+    const title = parsed ? (parsed.title || "(Untitled event)") : originalTitle;
+    const titleTime = Boolean(parsed && (inferred || +shownStart !== +recordedStart || +shownEnd !== +recordedEnd));
+    const tentative = event.status === "tentative" || attending?.responseStatus === "tentative" || Boolean(parsed?.tentative);
     const base = {
       id, calendarId: event.calendarId, title, originalTitle, tentative, inferred, minutes, first,
       sourceId: event.id, etag: event.etag, labelId: event.eventLabelId,
       colorEditable: Boolean(event.etag && !event.locked && (!event.eventType || event.eventType === "default")),
       recurring: Boolean(event.recurringEventId),
-      start: event.start, end: event.end, allDay: isDate && !inferred,
+      start: event.start, end: event.end, allDay, titleTime,
+      displayStart: shownStart?.toISOString(), displayEnd: shownEnd?.toISOString(),
+      titleEndMinutes: parsed?.endMinutes,
       color: eventColor(event, calendar, colors), calendar: calendar.summaryOverride || calendar.summary || "Calendar",
       location: event.location, description: event.description, link: event.htmlLink,
     };
