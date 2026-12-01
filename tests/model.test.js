@@ -93,6 +93,8 @@ test("title times override recorded times and ranges can set the end", () => {
 test("calendar overrides, cancelled updates, duplicate instances and declined invitations", () => {
   const start = "2026-11-30";
   const colors = { event: { 1: { background: "#111111" } }, calendar: { 2: { background: "#222222" } } };
+  assert.equal(eventColor({ labelColor: "#e6b926", colorId: 1 }, cal, colors), "#e6b926");
+  assert.equal(eventColor({ labelColor: "invalid", colorId: 1 }, cal, colors), "#111111");
   assert.equal(eventColor({ colorId: 1 }, cal, colors), "#111111");
   assert.equal(eventColor({}, cal, colors), "#abcdef");
   assert.equal(eventColor({}, { colorId: "2" }, colors), "#222222");

@@ -1,0 +1,19 @@
+# gcal project notes
+
+## Product
+
+- This is a small, phone-first calendar PWA. Keep the week compact and preserve Day, Week, and Month navigation. Outlook handles general event edits. gcal's only Google Calendar write is recoloring an existing event on an owned calendar after optional Google consent.
+- Show saved named labels such as Music and Social as one-tap choices. Show unnamed colors from the calendar's palette as swatches under **Other colors**. Google stores custom colors as event labels. Use the label's color first, then the legacy event color, then the calendar color.
+- A recognizable time at the start of the title wins for display and placement, even when it disagrees with Google. A title range supplies both times. A title with only a start time preserves the recorded duration of a timed event. Keep original Google times in event details and leave ambiguous numbers alone. This display rule never writes times back to Google.
+
+## Code and verification
+
+- Start with the issue and the relevant files. `calendar-model.js` handles time and color rules, `calendar-view.js` handles presentation, and `app.js` handles interactions and refresh. `server/google.js` integrates with Google and `server/server.js` handles authorization and API routes.
+- Run `npm test`. For UI changes, see the browser test command in `README.md`. Use synthetic data for screenshots and test edits.
+- Bump the matching cache version in `app.js` and `sw.js` when changing files cached by the PWA. GitHub Pages publishes frontend changes automatically after a push to `main`. Verify the workflow and served version when deploying.
+
+## Operations
+
+- The public frontend is at https://jsundram.github.io/gcal/. The private API runs on `mini.local` under the `com.jsundram.gcal` LaunchAgent, with Tailscale HTTPS on port 9443. Server changes require a separate mini deploy. See `README.md` and `deploy/install-mini.sh`. Preserve the current OAuth configuration and credentials.
+- Check the working tree before staging. Keep real calendar data, backup ZIPs, and OAuth secrets out of the public repo. A verified pre-edit Google Calendar snapshot is in the owner's local Downloads under `gcal-backup-*.zip`.
+- Batch foreseeable permission requests at the start of the task. Prefer aggregate, read-only checks when diagnosing live calendar behavior.
