@@ -1,0 +1,41 @@
+{
+ "skill": "f578aba9.096b30ef",
+ "harness": "1.1",
+ "name": "gcal Today",
+ "prompt": "An iOS widget for my gcal app (reads Google Calendar) to replace the 2x2 Outlook calendar widget on my Home Screen. As with my quartet log widget I prioritize data density, elegance, efficiency. No wasted space, use the app's own priorities for the day view.",
+ "look": {
+  "level": 2,
+  "style": "Tinted agenda",
+  "idea": "What is left today, then what comes next",
+  "hero": "The next event and its time",
+  "archetype": "color-coded list",
+  "palette": "gcal paper, ink, tints of each event's color",
+  "type": "default, 13 semibold rows"
+ },
+ "hosts": [
+  "www.google.com"
+ ],
+ "location": false,
+ "settings": [],
+ "connector": {
+  "name": "Google Calendar",
+  "tools": [
+   "list_events"
+  ],
+  "reads": [
+   "list_events"
+  ]
+ },
+ "updates": [
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 30
+  },
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 60
+  }
+ ]
+}

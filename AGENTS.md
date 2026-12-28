@@ -9,6 +9,7 @@
 ## Code and verification
 
 - Start with the issue and the relevant files. `calendar-model.js` handles time and color rules, `calendar-view.js` handles presentation, and `app.js` handles interactions and refresh. `server/google.js` integrates with Google and `server/server.js` handles authorization and API routes.
+- `widget/widget.js` copies the title-time, birthday and tint rules because its runtime has no imports. Change both together; `tests/widget.test.js` compares the time rules. It ships as a Claude widget artifact, separately from Pages.
 - Run `npm test`. For UI changes, see the browser test command in `README.md`. Use synthetic data for screenshots and test edits.
 - Bump the matching cache version in `app.js` and `sw.js` when changing files cached by the PWA. GitHub Pages publishes frontend changes automatically after a push to `main`. Verify the workflow and served version when deploying.
 

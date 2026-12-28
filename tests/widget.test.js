@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { addDays, compactTime, dateKey, localDate, normalize, parseTimePrefix } from "../calendar-model.js";
+
+// The widget runtime takes 1 file with no imports, so widget.js copies the model's rules. These tests hold the copies to the originals.
+const source = readFileSync(new URL("../widget/widget.js", import.meta.url), "utf8");
+const load = extra => vm.runInNewContext(`let widget;${source};({ widget, parseTimePrefix, rowsOf, agenda, timeOf, birthdayName })`, { Intl, Date, ...extra });
+const { widget, parseTimePrefix: parse, rowsOf, agenda, timeOf, birthdayName } = load();
+const plain = value => JSON.parse(JSON.stringify(value));
+
+const day = dateKey(), at = (hour, minute = 0, key = day) => { const d = localDate(key); d.setHours(hour, minute); return d.toISOString(); };
+const timed = (summary, from, to, more) => ({ id: summary, summary, start: { dateTime: at(from) }, end: { dateTime: at(to) }, ...more });
+const dated = (summary, days = 1, more) => ({ id: summary, summary, start: { date: day }, end: { date: addDays(day, days) }, ...more });
+const rows = events => plain(rowsOf({ data: { events } }));
+
+test("title times parse as in the app", () => {
+  const titles = ["5pm Show", "5 p.m. Show", "5? pm Show", "7 p.m.? Show", "11am–1:45pm Show", "9-10:30am Show", "4 to 6pm Show", "10pm-1am Show", "noon Show", "midnight? Show", "08:30 Show", "19:30 Show",
+    "830p Show", "5 Show", "4tets", "13pm Show", "9:75 Show", "2026 plans", "3-4 Show", "7:30: Show", "Show 5pm", "5pm"];
+  for (const title of titles) for (const reference of [undefined, 480, 1200]) assert.deepEqual(plain(parse(title, reference)), plain(parseTimePrefix(title, reference)), `${title} @ ${reference}`);
+});
+
+test("events show the app's title, time and state", () => {
+  const events = [timed("5pm Rehearse", 8, 9), timed("7-9:30pm Concert", 8, 9), timed("11pm? Call", 8, 9), timed("~~6pm Supper~~", 8, 9), timed("Lunch", 12, 13, { status: "tentative" }), timed("Late set", 22, 26),
+    dated("2pm Reading"), dated("Festival", 3), dated("5pm Festival", 3), timed("Gone", 9, 10, { status: "cancelled" }), timed("No", 9, 10, { attendees: [{ self: true, responseStatus: "declined" }] })]
+    .map(event => ({ ...event, calendarId: "c" }));
+  const range = { start: day, end: addDays(day, 5) };
+  const app = new Map([...normalize(events, [{ id: "c" }], null, range).values()].flat().filter(e => !e.continuation).map(e => [e.sourceId, e]));
+  const shown = events.flatMap(event => rows([event]).map(row => [event.id, row]));
+  assert.deepEqual(shown.map(([id]) => id).sort(), [...app.keys()].sort());
+  for (const [id, { t, a, b, q, x }] of shown) {
+    const e = app.get(id);
+    assert.deepEqual(plain({ t, q, x, a: a && new Date(a).toISOString(), b: b > a ? new Date(b).toISOString() : undefined }),
+      plain({ t: e.title.replaceAll("~~", ""), q: e.tentative, x: e.title.startsWith("~~"), a: e.displayStart, b: e.displayEnd }), id);
+  }
+});
+
+test("times are the app's compact ones, with a or p for the missing bands", () => {
+  const ctx = { now: 0, units: { hours: 12 } };
+  for (const [hour, minute] of [[0, 0], [9, 30], [12, 0], [17, 5], [23, 59]]) assert.equal(timeOf({ a: +new Date(at(hour, minute)) }, ctx), compactTime(hour * 60 + minute) + (hour < 12 ? "a" : "p"));
+  assert.equal(timeOf({ a: +new Date(at(17)), q: true }, ctx), "5p?");
+  assert.equal(timeOf({ a: 5 }, { ...ctx, now: 6 }), "Now");
+});
+
+test("birthdays shorten and copies merge", () => {
+  assert.deepEqual(["Ana Lopez birthday", "Ana’s birthday", "Ana Lopez (1990)", "Happy birthday", "Birthday party", "Room 5 birthday"].map(birthdayName), ["Ana", "Ana", "Ana", null, null, null]);
+  assert.deepEqual(rows([dated("Ana Lopez birthday"), dated("Ana (1990)")]).map(e => e.t), ["Ana 🧁"]);
+});
+
+test("the agenda drops what is over and names each event once", () => {
+  const events = rowsOf({ data: { events: [dated("Trip", 4), timed("Early", 8, 9), timed("5pm Late", 8, 9), timed("Lunch", 12, 13), { ...timed("Next", 0, 0), start: { dateTime: at(10, 0, addDays(day, 2)) }, end: { dateTime: at(11, 0, addDays(day, 2)) } }] } });
+  const names = now => plain(agenda(events, +new Date(now)).map(({ list }) => list.map(e => e.t)));
+  assert.deepEqual(names(at(12, 30)), [["Trip", "Lunch", "Late"], ["Next"]]);
+  assert.deepEqual(names(at(23)), [["Trip"], ["Next"]]);
+});
+
+test("load reads one window, and tells an empty calendar from a broken reply", async () => {
+  const run = async data => {
+    const calls = [], ctx = { now: +new Date(at(7)), state: {} };
+    await load({ connector: { call: async (...call) => (calls.push(call), { data }) } }).widget.load(ctx);
+    return { calls, state: plain(ctx.state) };
+  };
+  const { calls, state } = await run({ timeZone: "America/New_York" });
+  assert.deepEqual(state.events, []);
+  assert.equal(calls.length, 1);
+  assert.deepEqual([calls[0][1].startTime, calls[0][1].endTime], [day + "T00:00:00", addDays(day, 7) + "T00:00:00"]);
+  await assert.rejects(run({}), /another shape/);
+  assert.equal(widget.layout, 2);
+});

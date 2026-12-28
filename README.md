@@ -12,6 +12,12 @@ On the iPhone, connect Tailscale and open gcal in Safari. Use **Share → Add to
 
 Tap an event on a calendar you own, then tap one of that calendar’s saved labels. The first time, select **Enable recoloring** and approve access again in Google. gcal requests the scope for editing events on calendars you own and uses it only to change the selected event’s label. For a recurring event the change applies to the selected occurrence.
 
+## Widget
+
+`widget/` holds **gcal Today**, a Home Screen and Lock Screen widget that runs in the Claude app. It shows what is left of today, then the days ahead, with gcal's title times and tints. It reads the primary calendar through Claude's Google Calendar connector and does not use the mini. The connector returns no custom label or calendar colors, so events without a standard Google color take the widget's **Default color** setting.
+
+The widget runtime takes one file with no imports, so `widget.js` copies rules from `calendar-model.js`. `tests/widget.test.js` checks that they agree. This directory is the source. To publish a change, ask Claude to update the gcal Today widget from it. GitHub Pages does not serve these files.
+
 ## Google OAuth setup
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Calendar API**. Configure Google Auth Platform with an **Internal** audience if your Workspace supports it, or an **External** audience in **Production** for this single-owner app. External **Testing** issues seven-day refresh tokens for Calendar scopes. Check the publishing status before relying on long-lived access. [Google OAuth token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
