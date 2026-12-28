@@ -33,6 +33,7 @@ The widget runtime takes one file with no imports, so `widget.js` copies rules f
 | `GCAL_REDIRECT_URI` | Exact registered HTTPS callback, default shown above |
 | `GCAL_FRONTEND_ORIGIN` | Allowed browser origin, defaults to `https://jsundram.github.io` |
 | `GCAL_PORT` | Loopback HTTP port, defaults to `8795` |
+| `GCAL_TAILSCALE_LOGIN` | Optional Tailscale login allowed in without a gcal session, defaults to `GCAL_OWNER_EMAIL` |
 | `GCAL_STATE_DIR` | Optional credential directory override, defaults to `~/Library/Application Support/gcal` |
 
 If Google revokes or expires the refresh token, open **Settings → Reconnect Google**. **Log out** clears this device’s private cache and invalidates its session when the API is reachable. **Disconnect Google** revokes the Google grant and invalidates all gcal sessions. Devices connected at the time can clear their local data as soon as they next receive the invalid-session response. To review or revoke the grant directly, use [Google Account connections](https://myaccount.google.com/connections).
@@ -42,6 +43,12 @@ If Google revokes or expires the refresh token, open **Settings → Reconnect Go
 GitHub Pages publishes the static app through `.github/workflows/pages.yml`. The staging script allowlists the browser files and generated assets. The design inputs in the working directory are private. The screenshots and calendar events committed here are synthetic.
 
 The Mac mini runs a Node service on `127.0.0.1:8795`, with Tailscale Serve forwarding private HTTPS on port `9443`. From a checkout on the mini, run `bash deploy/install-mini.sh` under the logged-in service account. The script installs or updates the dedicated LaunchAgent and preserves its OAuth configuration. To check the setup, run `tailscale serve status` and `launchctl print "gui/$(id -u)/com.jsundram.gcal"`.
+
+The API accepts either a paired gcal session or the owner's Tailscale login, which Serve adds to each request and strips from incoming ones. This relies on the service listening only on loopback. Requests from tagged devices carry no login. To check it from an untagged device on the tailnet, expect `{"connected":true}` from:
+
+```sh
+curl -H 'Origin: https://jsundram.github.io' https://mini.tail8b0808.ts.net:9443/api/session
+```
 
 ```sh
 git config core.hooksPath .githooks

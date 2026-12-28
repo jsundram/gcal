@@ -20,6 +20,7 @@ export function configuration(env) {
     origin: env.GCAL_FRONTEND_ORIGIN || productionOrigin,
     redirectUri: env.GCAL_REDIRECT_URI || "https://mini.tail8b0808.ts.net:9443/auth/callback",
     owner: env.GCAL_OWNER_EMAIL?.trim().toLowerCase(),
+    tailscaleLogin: (env.GCAL_TAILSCALE_LOGIN || env.GCAL_OWNER_EMAIL)?.trim().toLowerCase(),
     clientId: env.GCAL_CLIENT_ID,
     clientSecret: env.GCAL_CLIENT_SECRET,
     stateDir: env.GCAL_STATE_DIR || join(env.HOME, "Library", "Application Support", "gcal"),
@@ -182,7 +183,13 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       const rawToken = request.headers.authorization?.match(/^Bearer ([\da-f]{64})$/)?.[1];
       const key = rawToken && digest(rawToken);
       const session = storage.get();
-      const authenticated = key && session.owner === config.owner && session.sessions[key] > now();
+      // Tailscale Serve sets this header itself. It is trustworthy only because the server listens on loopback behind Serve.
+      // A request that carries a token stands or falls by the token, so logout and expiry still hold.
+      const tailnet = !request.headers.authorization && Boolean(config.tailscaleLogin)
+        && request.headers["tailscale-user-login"]?.toLowerCase() === config.tailscaleLogin;
+      const allowed = state => state.owner === config.owner && (tailnet || state.sessions[key] > now());
+      const recolors = state => allowed(state) && Boolean(state.recolorRefresh && (tailnet || state.recolorSessions?.[key]));
+      const authenticated = allowed(session);
       if (path === "/api/pair/start" && method === "POST") {
         const { challenge, recolor = false } = await readBody(request);
         if (recolor === true && !authenticated) throw new ApiError(401, "unauthorized");
@@ -233,7 +240,7 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       }
 
       if (!session.refresh) throw new ApiError(401, "reconnect");
-      const canRecolor = Boolean(session.recolorRefresh && session.recolorSessions?.[key]);
+      const canRecolor = recolors(session);
       if (path === "/api/calendars" && method === "GET") {
         const [calendars, colors] = await Promise.all([google.calendars(session.refresh), google.colors(session.refresh)]);
         return json(200, { calendars: readableCalendars(calendars), colors });
@@ -260,8 +267,7 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         const label = (await google.labelList(session.refresh, calendarId)).find(item => item.id === labelId);
         if (!label || !/^#[\da-f]{6}$/i.test(label.backgroundColor)) throw new ApiError(400, "unknown_label");
         const current = storage.get();
-        if (current.recolorRefresh !== session.recolorRefresh || !current.recolorSessions?.[key]
-            || !(current.sessions[key] > now()) || disconnecting) {
+        if (current.recolorRefresh !== session.recolorRefresh || !recolors(current) || disconnecting) {
           throw new ApiError(403, "color_permission");
         }
         let updated;

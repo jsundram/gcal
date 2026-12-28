@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { buildServer, dateBounds } from "../server/server.js";
+import { buildServer, configuration, dateBounds } from "../server/server.js";
 import { googleClient, scopes, recolorScope } from "../server/google.js";
 
 const config = {
   origin: "https://frontend.example.org",
   redirectUri: "https://api.example.org/auth/callback",
-  owner: "owner@example.org",
+  owner: "owner@example.org", tailscaleLogin: "owner@example.org",
   clientId: "test-client", clientSecret: "test-secret",
 };
 const digest = value => createHash("sha256").update(value).digest("hex");
@@ -124,6 +124,13 @@ test("a color write patches only the event label and is conditional on the event
   assert.equal(patchCount, 2);
 });
 
+test("the Tailscale login defaults to the owner and is off with neither", () => {
+  const login = env => configuration({ HOME: "/tmp", ...env }).tailscaleLogin;
+  assert.equal(login({ GCAL_OWNER_EMAIL: " Owner@example.org " }), "owner@example.org");
+  assert.equal(login({ GCAL_OWNER_EMAIL: "owner@example.org", GCAL_TAILSCALE_LOGIN: "owner@github" }), "owner@github");
+  assert.equal(login({}), undefined);
+});
+
 test("date API bounds reject malformed dates and cap range, including DST windows", () => {
   const q = (start, end) => new URLSearchParams({ start, end });
   assert.deepEqual(dateBounds(q("2026-03-02T05:00:00.000Z", "2026-03-09T04:00:00.000Z")), [
@@ -210,6 +217,15 @@ test("paired sessions require state, verified consent and the device secret; dis
   const events = await call("/api/events?" + query, { token });
   assert.equal(events.headers.get("cache-control"), "no-store, private");
   assert.deepEqual((await events.json()).events.map(event => event.calendarId), ["primary", "shared"]);
+  const tailnet = { "Tailscale-User-Login": "Owner@example.org" };
+  const status = async (path, options) => (await call(path, options)).status;
+  assert.equal(await status("/api/session"), 401);
+  assert.deepEqual(await (await call("/api/session", { headers: tailnet })).json(), { connected: true });
+  assert.equal(await status("/api/session", { headers: { "Tailscale-User-Login": "visitor@example.org" } }), 401);
+  assert.equal(await status("/api/session", { headers: tailnet, token: "e".repeat(64) }), 401);
+  assert.equal(await status("/api/session", { headers: tailnet, origin: "https://wrong.example.org" }), 403);
+  assert.equal(await status("/api/events?" + query, { headers: tailnet }), 200);
+  assert.equal(await status("/api/event-color", { headers: tailnet, body: colorRequest }), 200);
   partialFailure = true;
   assert.equal((await call("/api/events?" + query, { token })).status, 500);
   assert.equal((await call("/auth/logout", { token, body: {} })).status, 200);
@@ -222,5 +238,6 @@ test("paired sessions require state, verified consent and the device secret; dis
   await pair(token3);
   assert.equal((await call("/auth/disconnect", { token: token3, body: {} })).status, 200);
   assert.equal(revoked, true);
+  assert.equal(await status("/api/session", { headers: tailnet }), 401);
   assert.equal((await call("/api/session", { token: token3 })).status, 401);
 });
