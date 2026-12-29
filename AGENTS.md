@@ -6,6 +6,13 @@
 - Show saved named labels such as Music and Social as one-tap choices. Show unnamed colors from the calendar's palette as swatches under **Other colors**. Google stores custom colors as event labels. Use the label's color first, then the legacy event color, then the calendar color.
 - A recognizable time at the start of the title wins for display and placement, even when it disagrees with Google. A title range supplies both times. A title with only a start time preserves the recorded duration of a timed event. Keep original Google times in event details and leave ambiguous numbers alone. This display rule never writes times back to Google.
 
+## Design
+
+- For a new look or layout, check the technical limits first. Then show about 4 different directions in one picture, with the rule behind each, and build after the owner picks. Small fixes need no sketches.
+- Draw the awkward days, with synthetic events: empty, one event at 2pm, two long names, back-to-back, all-day plus evening, a trip under way.
+- When the owner reports an odd case, look for the rule it breaks before patching the case. Add no embellishment they did not ask for.
+- An empty day is peaceful. Do not fill it. Size, position, color and corners each mean something, so none varies for decoration.
+
 ## Code and verification
 
 - Start with the issue and the relevant files. `calendar-model.js` handles time and color rules, `calendar-view.js` handles presentation, and `app.js` handles interactions and refresh. `server/google.js` integrates with Google and `server/server.js` handles authorization and API routes.
