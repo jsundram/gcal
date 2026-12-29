@@ -116,6 +116,14 @@ test("an event stands lower the later it is, and a full day still fits", () => {
   assert.ok(place([9, 10, 11], 32).at(-1) + 32 <= 108);
 });
 
+test("a label's color shows exactly as the calendar gives it", () => {
+  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
+  const { widget } = load(nodes), isNode = a => Array.isArray(a.args), fills = node => [...node.args.filter(a => a.background).map(a => a.background), ...node.args.filter(isNode).flatMap(fills)];
+  const colors = ["#e4c441", "#f03d25", "#616161"], events = rowsOf({ events: colors.map((color, i) => timed("Event " + i, 10 + 2 * i, 11 + 2 * i, { color })) });
+  const tree = widget.render({ family: "large", width: 342, height: 358, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events, at: 1, labels: {}, open: {}, page: {} } });
+  assert.deepEqual(plain(fills(tree)), colors);
+});
+
 test("the small widget reaches all 24 colors", () => {
   const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
   const { widget } = load(nodes), isNode = a => Array.isArray(a.args), buttons = node => [...(node.type === "Button" ? [node.args[0]] : []), ...node.args.filter(isNode).flatMap(buttons)];
