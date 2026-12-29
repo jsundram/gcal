@@ -83,49 +83,50 @@ const clockOf = (ms, ctx) => {
   const d = new Date(ms), h = d.getHours(), m = String(d.getMinutes()).padStart(2, "0");
   return (ctx.units.hours === 24 ? h + ":" + m : (h % 12 || 12) + (+m ? m : "") + (h < 12 ? "a" : "p"));
 };
-const spanWidth = s => Math.ceil(em(s) * 13) + 8;
 const timeOf = (e, ctx) => (e.a == null ? "" : e.a <= ctx.now ? "Now" : clockOf(e.a, ctx) + (e.q ? "?" : ""));
 const timeWidth = (s, font) => (s && [...s].reduce((n, c) => n + (c === ":" ? 5 : /[Nw]/.test(c) ? 11 : 8.6), 4) * font / 13);
 const lasts = e => { const m = Math.round((e.b - e.a) / 60000); return [m >= 60 && Math.floor(m / 60) + "h", m % 60 && m % 60 + "m"].filter(Boolean).join(" "); };
 
-// Small and medium are the week's dense cards, the larger sizes the day view's rows, which also take a tap.
-const PAD = 20 - EDGE, GAP = 2, DENSE = { font: 13, line: 16, pads: [16, 12, 8, 4, 2, 0], up: { font: 17, line: 21 } }, ROOMY = { font: 15, line: 19, pads: [13], up: { font: 20, line: 25 } };
-// The rows of one page. What is up next leads, larger, with its time below and its place if a line is spare. Titles come whole before one more event does.
-const fit = (ctx, items, width, room, k) => {
-  const size = r => r.lines * r.step + (r.up ? LINE + (k.pad ? 6 : 4) : k.pad || 2) + (r.note ? LINE : 0), wide = Math.max(0, ...items.map(it => (it.up ? 0 : timeWidth(timeOf(it.e, ctx), k.font))));
-  const rows = items.map(it => {
-    const e = it.e, note = k.font === ROOMY.font ? e.l : "", span = k.font === ROOMY.font && e.a != null && !it.up && !isLong(e) ? lasts(e) : "";
-    // A lead with a long name keeps its place, not its size.
-    const big = it.up && k.pad && linesOf(e.t, width - PAD - 8, k.up.font) < 3 ? k.up : k, inner = width - PAD - (it.up ? 8 : 4 + (e.a == null ? 0 : wide) + (span ? spanWidth(span) : 0)), lines = linesOf(e.t, inner, big.font);
-    return { ...it, note, span, font: big.font, step: big.line, lines: Math.min(lines, 4) };
+// How a page can draw its events, best first: with time and place below the name, with the time, or on 1 line. All events of a page look alike, so that size says nothing by accident.
+const PAD = 20 - EDGE, GAP = 2, AIR = [14, 10, 6, 4], TIGHT = [16, 12, 8, 4, 2];
+const looks = (big, small) => [{ ...big, sub: true, place: true, pads: AIR }, { ...big, sub: true, pads: AIR }, { ...small, sub: true, pads: AIR }, { ...small, pads: TIGHT }];
+const DENSE = { font: 13, line: 16, up: { font: 17, line: 21 }, looks: looks({ font: 15, line: 19 }, { font: 13, line: 16 }) }, ROOMY = { font: 15, line: 19, up: { font: 20, line: 25 }, looks: looks({ font: 17, line: 21 }, { font: 15, line: 19 }) };
+const fit = (ctx, events, width, room, k) => {
+  const wide = k.sub ? 0 : Math.max(0, ...events.map(e => timeWidth(timeOf(e, ctx), k.font)));
+  const rows = events.map(e => {
+    const lines = Math.min(linesOf(e.t, width - PAD - 8 - (e.a == null ? 0 : wide), k.font), 4), sub = !!k.sub, place = k.place && e.l;
+    const tall = lines * k.line + (sub ? LINE : 0) + (place ? LINE : 0);
+    return { e, k, lines, sub, place, tall, h: tall + k.pad };
   });
   let used = -GAP, n = 0;
-  for (; n < rows.length; n++) {
-    const more = size(rows[n]) + GAP;
-    if (used + more > room) break;
-    used += more;
-  }
-  const first = rows.slice(0, n).find(r => r.up);
-  if (first?.e.l && !first.note && used + LINE <= room) { first.note = first.e.l; used += LINE; }
-  // A lead that was made small to let others in grows back if they did not come.
-  const grown = first && { ...first, font: k.up.font, step: k.up.line, lines: linesOf(first.e.t, width - PAD - 8, k.up.font) };
-  if (k.pad && grown?.lines < 5 && used + size(grown) - size(first) <= room) Object.assign(first, grown);
+  while (n < rows.length && used + rows[n].h + GAP <= room) used += rows[n++].h + GAP;
   // A time that did not make the page does not widen its column.
-  return n && n < rows.length ? { ...fit(ctx, items.slice(0, n), width, room, k), n } : { rows: rows.slice(0, n).map(r => ({ ...r, h: size(r) })), n, wide };
+  return n && n < rows.length ? { ...fit(ctx, events.slice(0, n), width, room, k), n } : { rows: rows.slice(0, n), n, wide };
 };
-// One filled block, for what is up next. Every other event is quiet text beside a bar in its label's color.
-const strip = (ctx, { e, h, lines, note, span, up, font, step: line }, wide) => {
-  const on = e.a != null && !e.x && e.a <= ctx.now, fore = up ? inkOn(e.c) : e.x ? muted : ink, o = { font, height: line, weight: "regular" };
-  const tall = lines * line + (up ? LINE : 0) + (note ? LINE : 0), small = (s, weight) => t(s, { ...P, weight, color: up ? fore : muted, height: LINE, ...LEFT });
-  const name = t(e.t, { ...P, ...o, weight: up ? "semibold" : "medium", strikethrough: e.x, height: lines * line, lineLimit: lines, textAlign: "leading", color: fore, maxWidth: "infinity", frameAlign: "topLeading" });
-  const end = isLong(e) ? say(e.u - 1, ctx.locale, { weekday: "short" }) : clockOf(e.b, ctx), top = (h - tall) / 2, place = note ? small(note, "regular") : null;
-  if (up) return VStack({ align: "leading", spacing: 0, height: h, padding: { top, leading: PAD, trailing: 8 }, background: e.c, cornerRadius: 8, ...LEFT, frameAlign: "topLeading" }, name, small(on ? "Now" + (e.b > e.a ? " until " + end : "") : [timeOf(e, ctx), isLong(e) ? "to " + end : lasts(e)].filter(Boolean).join(" · "), "medium"), place);
+// The room that is left says when: 8 in the morning is the top of the page, 10 at night its foot. The order holds, and nothing falls off.
+const spread = (rows, room) => {
+  let y = 0, after = rows.reduce((n, r) => n + r.h + GAP, -GAP);
+  return rows.map(r => {
+    const d = new Date(r.e.a), hour = r.e.a == null || r.e.d < dayOf(r.e.a) ? 0 : d.getHours() + d.getMinutes() / 60;
+    const top = Math.max(y, Math.min(Math.round((room - r.h) * Math.min(1, Math.max(0, (hour - 8) / 14))), room - after)), before = top - y;
+    y = top + r.h + GAP;
+    after -= r.h + GAP;
+    return { ...r, before };
+  });
+};
+// Every event is drawn alike: a bar in its label's color, its name, and quieter the rest.
+const strip = (ctx, { e, k, h, lines, sub, place, tall }, wide) => {
+  const on = e.a != null && !e.x && e.a <= ctx.now, top = (h - tall) / 2, end = isLong(e) ? say(e.u - 1, ctx.locale, { weekday: "short" }) : clockOf(e.b, ctx);
+  const when = e.a == null ? (isLong(e) ? "to " + end : "All day") : on ? "Now" + (e.b > e.a ? " until " + end : "") : [timeOf(e, ctx), isLong(e) ? "to " + end : lasts(e)].filter(Boolean).join(" · ");
+  const small = (s, color = muted) => t(s, { ...P, weight: "regular", color, height: LINE, ...LEFT });
   return HStack({ align: "top", spacing: 5, height: h, padding: { leading: PAD - 8 }, ...LEFT },
     VStack({ padding: { top } }, Capsule({ width: 3, height: tall, fill: e.c, ...P })),
-    HStack({ align: "top", spacing: 0, padding: { top, trailing: 4 }, ...LEFT },
-      e.a == null ? null : t(timeOf(e, ctx), { ...o, color: on ? accent : muted, width: wide, frameAlign: "leading", monospacedDigit: true }),
-      VStack({ align: "leading", spacing: 0, ...LEFT }, name, place),
-      span ? t(span, { ...o, font: 13, color: muted, width: spanWidth(span), frameAlign: "trailing", textAlign: "trailing" }) : null));
+    HStack({ align: "top", spacing: 0, padding: { top, trailing: 8 }, ...LEFT },
+      sub || e.a == null ? null : t(timeOf(e, ctx), { font: k.font, height: k.line, weight: "regular", color: on ? accent : muted, width: wide, frameAlign: "leading", monospacedDigit: true }),
+      VStack({ align: "leading", spacing: 0, ...LEFT },
+        t(e.t, { ...P, font: k.font, weight: "medium", strikethrough: e.x, height: lines * k.line, lineLimit: lines, textAlign: "leading", color: e.x ? muted : ink, maxWidth: "infinity", frameAlign: "topLeading" }),
+        sub ? small(when, on ? accent : muted) : null,
+        place ? small(place) : null)));
 };
 const dayName = (ctx, day, long) => (long ? say(day, ctx.locale, { weekday: "long", month: "short", day: "numeric" }) : say(day, ctx.locale, { weekday: "short" }) + " " + say(day, ctx.locale, { day: "numeric" }));
 // The date of the page leads, as large as the line of the arrows lets it.
@@ -138,10 +139,11 @@ const pageName = (ctx, { day, list }) => {
 
 // A tap needs 32 points. On a full day rows are half that, so neighbors share one, which opens the first of them; the arrow there goes on to the next.
 const taps = (ctx, rows, wide) => {
-  const tall = g => g.reduce((n, r) => n + r.h + GAP, -GAP), groups = [];
+  const tall = g => g.reduce((n, r, i) => n + r.h + GAP + (i ? r.before : 0), -GAP), groups = [];
   for (const r of rows) if (groups.length && tall(groups.at(-1)) < 32) groups.at(-1).push(r); else groups.push([r]);
   if (groups.length > 1 && tall(groups.at(-1)) < 32) groups.at(-2).push(...groups.pop());
-  return groups.map(g => Button({ action: "open", args: { n: ctx.state.events.indexOf(g[0].e) }, minHeight: 32, ...LEFT }, VStack({ align: "leading", spacing: GAP, minHeight: 32, maxWidth: "infinity", frameAlign: "topLeading" }, g.map(r => strip(ctx, r, wide)))));
+  // The heights are fixed: iOS squeezes flexible ones to an equal share of the page, and names run into each other.
+  return groups.map(g => { const height = Math.max(32, tall(g)); return VStack({ padding: { top: g[0].before }, ...LEFT }, Button({ action: "open", args: { n: ctx.state.events.indexOf(g[0].e) }, height, ...LEFT }, VStack({ align: "leading", spacing: GAP, height, maxWidth: "infinity", frameAlign: "topLeading" }, g.map((r, i) => VStack({ padding: { top: i ? r.before : 0 }, ...LEFT }, strip(ctx, r, wide)))))); });
 };
 const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 // The calendar's labels, as in the app: names first, then plain colors.
@@ -246,27 +248,22 @@ widget = {
     if (chosen && place >= 0) return ZStack({ ...root, align: "topLeading" }, s.more?.[f] >= 0 && labelsOf(ctx, chosen).length ? allTiles(ctx, chosen, s.more[f]) : detail(ctx, chosen, s.events.indexOf(flat[place + 1])));
     const k = ["small", "medium"].includes(f) ? DENSE : ROOMY, full = W - 2 * EDGE, half = (full - EDGE) / 2, room = H - 2 * EDGE - TOP - GAP, today = dayOf(ctx.now);
     const columns = f === "medium" || f === "extraWide" ? [[full], [half, half]] : [[full]];
-    const pack = (items, widths, pad) => {
-      const views = widths.map(width => { const { rows, n, wide } = fit(ctx, items, width, room, { ...k, pad }); items = items.slice(n); return { width, rows, wide }; });
-      return { views, rest: items };
+    const pack = (events, widths, look) => {
+      const views = widths.map(width => { const { rows, n, wide } = fit(ctx, events, width, room, look); events = events.slice(n); return { width, rows: widths.length > 1 ? rows.map(r => ({ ...r, before: 0 })) : spread(rows, room), wide }; });
+      return { views, rest: events };
     };
-    // The airiest rows that hold everything, all with the same air. With none, what is next gives up its size too.
-    const best = items => { for (const pad of k.pads) for (const widths of columns) { const page = pack(items, widths, pad); if (!page.rest.length) return { ...page, pad }; } };
-    // Each page is one day. What is next leads it. A day with little in it stays that way.
-    const pages = [];
-    const add = (day, items) => {
-      let rest = items;
-      do {
-        const page = best(rest);
-        if (page) { pages.push({ day, views: page.views }); return; }
-        const full = pack(rest, columns.at(-1), k.pads.at(-1)), n = rest.length - full.rest.length;
-        pages.push({ day, views: best(rest.slice(0, n)).views });
-        rest = full.rest;
-      } while (rest.length);
-    };
+    const best = events => { for (const look of k.looks) for (const pad of look.pads) for (const widths of columns) { const page = pack(events, widths, { ...look, pad }); if (!page.rest.length) return page; } };
+    // Each page is one day. A day with little in it stays that way.
+    const pages = [], tightest = { ...k.looks.at(-1), pad: TIGHT.at(-1) };
     for (const { day, list: every } of agenda(s.events, ctx.now)) {
-      const list = every.filter(e => !isLong(e) || e.d === day), up = list.find(e => e.a != null && !e.x && !isLong(e)) ?? list.find(e => e.a != null && !e.x);
-      if (list.length || day === today) add({ day, list }, [...(up ? [up] : []), ...list.filter(e => e !== up)].map(e => ({ e, up: e === up })));
+      const list = every.filter(e => !isLong(e) || e.d === day);
+      if (!list.length && day !== today) continue;
+      let rest = list;
+      do {
+        const n = best(rest) ? rest.length : rest.length - pack(rest, columns.at(-1), tightest).rest.length;
+        pages.push({ day: { day, list }, views: best(rest.slice(0, n)).views });
+        rest = rest.slice(n);
+      } while (rest.length);
     }
     const away = flat.filter(e => isLong(e) && e.d < today);
     const at = Math.min(s.page?.[f] ?? 0, pages.length - 1), { views, day } = pages[at];

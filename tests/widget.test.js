@@ -6,7 +6,7 @@ import { addDays, compactTime, dateKey, localDate, normalize, parseTimePrefix } 
 
 // The widget runtime takes 1 file with no imports, so widget.js copies the model's rules. These tests hold the copies to the originals.
 const source = readFileSync(new URL("../widget/widget.js", import.meta.url), "utf8");
-const load = extra => vm.runInNewContext(`let widget;${source};({ widget, parseTimePrefix, rowsOf, agenda, timeOf, birthdayName })`, { Intl, Date, ...extra });
+const load = extra => vm.runInNewContext(`let widget;${source};({ widget, parseTimePrefix, rowsOf, agenda, timeOf, birthdayName, spread })`, { Intl, Date, ...extra });
 const { widget, parseTimePrefix: parse, rowsOf, agenda, timeOf, birthdayName } = load();
 const plain = value => JSON.parse(JSON.stringify(value));
 
@@ -102,10 +102,18 @@ test("a trip under way is only an initial, and only today", () => {
   const { widget } = load(nodes), isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);
   const camp = { ...timed("Camp", 0, 0), start: { dateTime: at(15, 0, addDays(day, -1)) }, end: { dateTime: at(11, 0, addDays(day, 3)) } };
   const show = (events, page = 0) => texts(widget.render({ family: "small", width: 162, height: 162, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events: rowsOf({ events }), at: 1, labels: {}, open: {}, page: { small: page } } }));
-  assert.deepEqual(show([camp, timed("Call", 9, 10), timed("Lunch", 12, 13)]).slice(2), ["2 left", "C", "Call", "9a · 1h", "12p", "Lunch"]);
+  assert.deepEqual(show([camp, timed("Call", 9, 10), timed("Lunch", 12, 13)]).slice(2), ["2 left", "C", "Call", "9a · 1h", "Lunch", "12p · 1h"]);
   assert.deepEqual(show([camp]).slice(2), ["Clear", "C"]);
   const tomorrow = { ...timed("Tomorrow", 0, 0), start: { dateTime: at(9, 0, addDays(day, 1)) }, end: { dateTime: at(10, 0, addDays(day, 1)) } };
   assert.ok(!show([camp, tomorrow], 1).includes("C"));
+});
+
+test("an event stands lower the later it is, and a full day still fits", () => {
+  const { spread, rowsOf } = load(), place = (hours, h = 40) => { let y = 0; return spread(rowsOf({ events: hours.map(hour => timed("At " + hour, hour, hour + 1)) }).map(e => ({ e, h })), 108).map(r => { const top = y + r.before; y = top + h + 2; return top; }); };
+  assert.deepEqual(plain([place([7]), place([15]), place([22])]), [[0], [34], [68]]);
+  assert.deepEqual(plain(place([9, 18])), [5, 49]);
+  assert.deepEqual(plain(place([20, 21])), [26, 68]);
+  assert.ok(place([9, 10, 11], 34).at(-1) + 34 <= 108);
 });
 
 test("the small widget reaches all 24 colors", () => {
