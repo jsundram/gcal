@@ -1,4 +1,4 @@
-import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays, shortTitle, yearSummary } from "./calendar-model.js";
+import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays, birthdayInfo, plainTitle, shortTitle, yearSummary } from "./calendar-model.js";
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dateTitle = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -15,27 +15,11 @@ function node(tag, className, content) {
 }
 
 const strikePattern = /~~([\s\S]+?)~~/g;
-const plainTitle = title => title.replace(strikePattern, "$1");
 
 function appendTitle(target, title, prefix = "") {
   const parts = title.split(strikePattern);
   parts.forEach((part, index) => target.append(index % 2 ? node("s", "", part)
     : document.createTextNode((index === 0 ? prefix : "") + part)));
-}
-
-function birthdayInfo(event) {
-  if (!event.allDay || event.continuation) return null;
-  const title = plainTitle(event.title);
-  const match = /^(.*?)(?:\s+birthday(?:\s+\([^)]*\))?|\s+\((\d{4})\))$/iu.exec(title);
-  if (!match) return null;
-  const name = match[1].trim().replace(/['’]s$/iu, "");
-  if (!/^\p{L}[\p{L}\p{M}.'’ -]*$/u.test(name)) return null;
-  const [first, ...rest] = name.split(/\s+/);
-  if (/^(birthday|happy)$/iu.test(first)) return null;
-  const canonical = word => word.normalize("NFC").toLowerCase().replaceAll("’", "'");
-  const given = canonical(first);
-  const person = [given === "jen" ? "jennifer" : given, ...rest.map(canonical)].join(" ");
-  return { first, year: match[2], key: JSON.stringify([person, title !== event.title]) };
 }
 
 function displayEvents(events = []) {

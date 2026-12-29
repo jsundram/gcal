@@ -124,6 +124,23 @@ export function eventColor(event, calendar, colors) {
   ].find(hex) || "#647786";
 }
 
+export const plainTitle = title => title.replace(/~~([\s\S]+?)~~/g, "$1");
+
+export function birthdayInfo(event) {
+  if (!event.allDay || event.continuation) return null;
+  const title = plainTitle(event.title);
+  const match = /^(.*?)(?:\s+birthday(?:\s+\([^)]*\))?|\s+\((\d{4})\))$/iu.exec(title);
+  if (!match) return null;
+  const name = match[1].trim().replace(/['’]s$/iu, "");
+  if (!/^\p{L}[\p{L}\p{M}.'’ -]*$/u.test(name)) return null;
+  const [first, ...rest] = name.split(/\s+/);
+  if (/^(birthday|happy)$/iu.test(first)) return null;
+  const canonical = word => word.normalize("NFC").toLowerCase().replaceAll("’", "'");
+  const given = canonical(first);
+  const person = [given === "jen" ? "jennifer" : given, ...rest.map(canonical)].join(" ");
+  return { first, year: match[2], key: JSON.stringify([person, title !== event.title]) };
+}
+
 const lasting = event => event.allDay
   ? event.end?.date > addDays(event.first, 1)
   : Date.parse(event.displayEnd) - Date.parse(event.displayStart) >= dayMinutes * 60000;
@@ -131,6 +148,7 @@ const nextDay = event => !lasting(event) ? addDays(event.first, 1)
   : event.allDay ? event.end.date : addDays(dateKey(new Date(Date.parse(event.displayEnd) - 1)), 1);
 const cancelled = title => /^~~[\s\S]+~~$|^\W*(?:cancell?ed|not going)\b/i.test(title);
 const booking = /^Stay at /;
+const isBirthday = event => event.allDay && (/\b(?:birthday|bday)\b(?! party)|\(b\.? ?\d{4}\)/i.test(event.title) || Boolean(birthdayInfo(event)));
 
 // What the year shows: titled spans for events that last, and the other events' colors by day.
 export function yearSummary(groups, today) {
@@ -153,7 +171,7 @@ export function yearSummary(groups, today) {
     if (main) main.title = stay.title;
     spans.push(...runs);
   }
-  const brief = new Set(shown.filter(({ event }) => !lasting(event)).map(({ event }) => event.id));
+  const brief = new Set(shown.filter(({ event }) => !lasting(event) && !isBirthday(event)).map(({ event }) => event.id));
   const colors = new Map([...groups].map(([day, list]) =>
     [day, [...new Set(list.filter(({ id }) => brief.has(id)).map(({ color }) => color))]]));
   return { spans: spans.sort((a, b) => a.from.localeCompare(b.from) || b.to.localeCompare(a.to)), colors };

@@ -155,10 +155,13 @@ test("year range covers whole weeks and its summary merges, trims and hides span
       allDay("hotel", "Stay at Harbor Inn", "2026-06-02", "2026-06-07"), allDay("covered", "Stay at Beach House", "2026-06-07", "2026-06-09"),
       allDay("off", "CANCELLED: Lake weekend", "2026-09-05", "2026-09-07"), allDay("chore", "Cancel the newspaper", "2026-09-05", "2026-09-07"),
       timed("struck", "~~Supper~~", "2026-09-10T19:00:00-04:00", "2026-09-10T21:00:00-04:00"),
+      allDay("birthday", "Robin Example’s birthday", "2026-04-07"), allDay("born", "Robin Example (1990)", "2026-04-07"), allDay("mine", "My Birthday!", "2026-04-07"), allDay("b", "Pat Example (b1949)", "2026-04-07"),
+      allDay("fair", "Street fair", "2026-04-08"), allDay("birthday-2", "Sam Example Birthday", "2026-04-08"),
+      timed("party", "Robin’s birthday", "2026-04-09T19:00:00-04:00", "2026-04-09T21:00:00-04:00"),
       timed("late", "Session", "2026-03-01T22:00:00-05:00", "2026-03-02T01:00:00-05:00"),
       timed("two", "Two days", "2026-03-10T12:00:00-04:00", "2026-03-12T12:00:00-04:00"),
     ], [cal], null, range), today);
-    return { spans: spans.map(({ title, from, to }) => [title, from, to]), supper: colors.get("2026-09-10"), late: colors.get("2026-03-01") };
+    return { spans: spans.map(({ title, from, to }) => [title, from, to]), supper: colors.get("2026-09-10"), late: colors.get("2026-03-01"), birthdays: ["07", "08", "09"].map(day => colors.get("2026-04-" + day).length) };
   };
   const before = summary("2026-09-01"), after = summary("2026-12-01");
   assert.deepEqual(before.spans, [
@@ -166,6 +169,7 @@ test("year range covers whole weeks and its summary merges, trims and hides span
     ["Coast 2026", "2026-06-06", "2026-06-15"], ["Cancel the newspaper", "2026-09-05", "2026-09-07"],
   ]);
   assert.deepEqual([before.supper, before.late], [[], ["#abcdef"]]);
+  assert.deepEqual(before.birthdays, [0, 1, 1]);
   assert.ok(after.spans.some(([title]) => title === "CANCELLED: Lake weekend"));
   assert.deepEqual(after.supper, ["#abcdef"]);
 });
