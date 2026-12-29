@@ -187,7 +187,9 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         return json(404, { error: "not_found" });
       }
       // The Home Screen widget is no web page, so it sends no Origin. A page that omits its own cannot read the reply.
-      const widget = path === "/api/widget" && method === "GET" && tailnet && !request.headers.origin;
+      // Browsers always send one with a POST, so no page can recolor this way.
+      const widget = tailnet && !request.headers.origin
+        && (method === "GET" ? path === "/api/widget" : method === "POST" && path === "/api/event-color");
       if (!trusted && !widget) throw new ApiError(403, "origin");
       if (!configured) throw new ApiError(503, "not_configured");
       if (disconnecting) throw new ApiError(409, "busy");
@@ -258,11 +260,7 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         const calendarId = url.searchParams.get("calendarId");
         if (!validId(calendarId)) throw new ApiError(400, "invalid_request");
         await requireOwnedCalendar(google, session.refresh, calendarId);
-        const labels = (await google.labelList(session.refresh, calendarId))
-          .filter(label => /^#[\da-f]{6}$/i.test(label.backgroundColor))
-          .sort((a, b) => Number(Boolean(b.name)) - Number(Boolean(a.name))
-            || (a.name || "").localeCompare(b.name || ""));
-        return json(200, { labels, canRecolor });
+        return json(200, { labels: await palette(google, session.refresh, calendarId), canRecolor });
       }
       if (path === "/api/event-color" && method === "POST") {
         if (!canRecolor) throw new ApiError(403, "color_permission");
@@ -296,9 +294,14 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         const events = await calendarEvents(google, session.refresh, shown, bounds, (event, calendar) => ({
           summary: event.summary, start: event.start, end: event.end, status: event.status, location: event.location,
           link: event.htmlLink, reply: event.attendees?.find(person => person.self)?.responseStatus,
-          color: eventColor(event, calendar, colors),
+          color: eventColor(event, calendar, colors), description: event.description?.slice(0, 600),
+          id: event.id, calendarId: calendar.id, etag: event.etag, labelId: event.eventLabelId,
+          editable: calendar.accessRole === "owner" && !event.locked && (event.eventType || "default") === "default",
         }));
-        return json(200, { events });
+        const owned = shown.filter(({ accessRole }) => accessRole === "owner");
+        const labels = Object.fromEntries(canRecolor
+          ? await Promise.all(owned.map(async ({ id }) => [id, await palette(google, session.refresh, id)])) : []);
+        return json(200, { events, labels });
       }
       if (path === "/api/events" && method === "GET") {
         const [start, end] = dateBounds(url.searchParams);
@@ -320,6 +323,12 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       json(error.status || 500, { error: error instanceof ApiError ? error.message : "unavailable" });
     }
   });
+}
+
+async function palette(google, refresh, id) {
+  return (await google.labelList(refresh, id))
+    .filter(label => /^#[\da-f]{6}$/i.test(label.backgroundColor))
+    .sort((a, b) => Number(Boolean(b.name)) - Number(Boolean(a.name)) || (a.name || "").localeCompare(b.name || ""));
 }
 
 async function calendarEvents(google, refresh, calendars, [start, end], shape) {

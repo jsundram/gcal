@@ -228,7 +228,16 @@ test("paired sessions require state, verified consent and the device secret; dis
   assert.equal(await status("/api/event-color", { headers: tailnet, body: colorRequest }), 200);
   const widget = "/api/widget?" + new URLSearchParams({ start: "2026-03-02T05:00:00.000Z", end: "2026-03-09T04:00:00.000Z" });
   const bare = headers => fetch(root + widget, { headers });
-  assert.deepEqual(await (await bare(tailnet)).json(), { events: [{ color: "#111111" }] });
+  assert.deepEqual(await (await bare(tailnet)).json(), {
+    events: [{ color: "#111111", id: "event", calendarId: "primary", editable: true }], labels: { primary: [label] },
+  });
+  const recolor = headers => fetch(root + "/api/event-color", {
+    method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(colorRequest),
+  });
+  assert.equal((await recolor(tailnet)).status, 200);
+  assert.equal((await recolor()).status, 403);
+  assert.equal((await recolor({ ...tailnet, Origin: "null" })).status, 403);
+  assert.equal((await fetch(root + "/auth/disconnect", { method: "POST", headers: tailnet })).status, 403);
   assert.equal((await bare()).status, 403);
   assert.equal((await bare({ ...tailnet, Origin: "https://wrong.example.org" })).status, 403);
   assert.equal((await fetch(root + "/api/calendars", { headers: tailnet })).status, 403);

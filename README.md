@@ -14,7 +14,7 @@ Tap an event on a calendar you own, then tap one of that calendar’s saved labe
 
 ## Widget
 
-`widget/` holds **gcal Today**, a Home Screen and Lock Screen widget that runs in the Claude app. It shows what is left of today, then the days ahead, with gcal's title times and tints. It reads `/api/widget` on the mini, so it has the app's label and calendar colors, and needs Tailscale to refresh. It shows the calendars that are checked in Google Calendar, since the app's own choices stay on each device. Claude widgets can only reach port 443, so the mini also serves the API at `/gcal`:
+`widget/` holds **gcal Today**, a Home Screen and Lock Screen widget that runs in the Claude app. What is up next leads in a block of its label's color. The rest of today and the days ahead follow as quiet rows. Events of 2 or more days that did not start today go last when space is short. Tap an event for its details and its calendar's color labels. iOS cannot open a Home Screen web app from a link, so all of this happens in the widget. It reads `/api/widget` on the mini, so it has the app's label and calendar colors, and needs Tailscale to refresh. It shows the calendars that are checked in Google Calendar, since the app's own choices stay on each device. Claude widgets can only reach port 443, so the mini also serves the API at `/gcal`:
 
 ```sh
 tailscale serve --bg --https=443 --set-path=/gcal http://127.0.0.1:8795

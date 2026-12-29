@@ -43,6 +43,34 @@ test("times are the app's compact ones, with a or p for the missing bands", () =
   assert.equal(timeOf({ a: 5 }, { ...ctx, now: 6 }), "Now");
 });
 
+test("recoloring patches the open event and reloads a stale one", async () => {
+  const music = { id: "m", name: "Music", backgroundColor: "#e4c441" }, calls = [];
+  let status = 200;
+  const event = timed("Later", 20, 21, { calendarId: "c", etag: '"1"', labelId: "x", editable: true });
+  const fetch = async (url, { body } = {}) => {
+    calls.push(body && JSON.parse(body));
+    const code = body ? status : 200;
+    return { ok: code < 400, status: code, text: async () => "no", json: async () => (body ? { etag: '"2"' } : { events: [event], labels: { c: [music] } }) };
+  };
+  const { actions, load: read } = load({ fetch }).widget, ctx = { now: +new Date(at(7)), family: "small", state: {} };
+  await read(ctx);
+  actions.open(ctx, { n: 0 });
+  await actions.paint(ctx, { label: "m" });
+  assert.deepEqual(calls.at(-1), { calendarId: "c", eventId: "Later", labelId: "m", etag: '"1"' });
+  const { c, s, g } = ctx.state.events[0];
+  assert.deepEqual([c, s, g], ["#e4c441", "m", '"2"']);
+  await actions.paint(ctx, { label: "m" });
+  assert.equal(calls.length, 2);
+  await read(ctx);
+  assert.deepEqual(plain(ctx.state.open), {});
+  actions.open(ctx, { n: 0 });
+  status = 409;
+  await actions.paint(ctx, { label: "m" });
+  assert.deepEqual([ctx.state.events[0].s, ctx.state.open.small], ["x", 0]);
+  status = 403;
+  await assert.rejects(actions.paint(ctx, { label: "m" }), /HTTP 403/);
+});
+
 test("birthdays shorten and copies merge", () => {
   assert.deepEqual(["Ana Lopez birthday", "Ana’s birthday", "Ana Lopez (1990)", "Happy birthday", "Birthday party", "Room 5 birthday"].map(birthdayName), ["Ana", "Ana", "Ana", null, null, null]);
   assert.deepEqual(rows([dated("Ana Lopez birthday"), dated("Ana (1990)")]).map(e => e.t), ["Ana 🧁"]);
