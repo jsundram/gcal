@@ -125,11 +125,14 @@ const strip = (ctx, { e, h, lines, note, span, up, font, step: line }, wide) => 
       span ? t(span, { ...o, font: 13, color: muted, width: 9 * span.length + 6, frameAlign: "trailing", textAlign: "trailing" }) : null));
 };
 const dayName = (ctx, day, long) => (long ? say(day, ctx.locale, { weekday: "long", month: "short", day: "numeric" }) : say(day, ctx.locale, { weekday: "short" }) + " " + say(day, ctx.locale, { day: "numeric" }));
-// Today's date leads, as large as the line of the page arrows lets it.
-const todayName = (ctx, { day, n }) => [
-  t(say(day, ctx.locale, { day: "numeric" }), { font: 28, weight: "light", fixedSize: true }),
-  VStack({ align: "leading", spacing: 0, ...LEFT }, t(say(day, ctx.locale, { weekday: ["small", "medium"].includes(ctx.family) ? "short" : "long" }), { color: accent, height: LINE, ...LEFT }), t(n ? n + " left" : "Clear", { weight: "regular", color: muted, height: LINE, ...LEFT }))];
-const line = (ctx, it, wide) => (it.head ? VStack({ align: "leading", spacing: GAP, ...LEFT }, t(dayName(ctx, it.day), { color: muted, height: HEAD, padding: { leading: PAD }, ...LEFT }), strip(ctx, it, wide)) : strip(ctx, it, wide));
+// The date of the page leads, as large as the line of the arrows lets it.
+const pageName = (ctx, { day, list, more }) => {
+  const today = dayOf(ctx.now), small = ["small", "medium"].includes(ctx.family), n = list.length;
+  const about = more ? "More" : day === today ? n + " left" : small ? say(day, ctx.locale, { month: "short" }) : (day === today + 1 ? "Tomorrow" : say(day, ctx.locale, { month: "long" })) + " · " + n + (n > 1 ? " events" : " event");
+  return [t(say(day, ctx.locale, { day: "numeric" }), { font: 28, weight: "light", fixedSize: true }),
+    VStack({ align: "leading", spacing: 0, ...LEFT }, t(say(day, ctx.locale, { weekday: small ? "short" : "long" }), { color: day === today ? accent : ink, height: LINE, minScale: 0.8, ...LEFT }), t(about, { weight: "regular", color: muted, height: LINE, minScale: 0.8, ...LEFT }))];
+};
+const line = (ctx, it, wide) => (it.head ? VStack({ align: "leading", spacing: GAP, ...LEFT }, t(it.more ? "Multi-day" : dayName(ctx, it.day), { height: HEAD, padding: { leading: PAD }, ...LEFT }), strip(ctx, it, wide)) : strip(ctx, it, wide));
 // A tap needs 32 points. Dense rows are half that, so neighbors share one, which opens the first of them; the arrow there goes on to the next.
 const taps = (ctx, rows, wide) => {
   const tall = g => g.reduce((n, r) => n + r.h + GAP + (r.head ? HEAD + GAP : 0), -GAP), groups = [];
@@ -171,7 +174,7 @@ const when = (ctx, { e, day, today }) => [day > today && say(day, ctx.locale, { 
 
 widget = {
   layout: 2,
-  initialState: { events: [], at: 0, labels: {}, open: {} },
+  initialState: { events: [], at: 0, labels: {}, open: {}, page: {} },
   refreshMinutes: EVERY,
   leftOut: { small: ["refresh"] },
   async load(ctx) {
@@ -182,16 +185,18 @@ widget = {
     // The labels in use this week lead, since a small widget shows few. The order holds until the next load, so none moves under the finger.
     const used = l => events.filter(e => e.s === l.i).length, order = (a, b) => !!b.n - !!a.n || used(b) - used(a);
     const labels = Object.fromEntries(Object.entries(data.labels ?? {}).map(([id, list]) => [id, list.map(l => ({ i: l.id, n: l.name?.trim() ?? "", c: l.backgroundColor })).sort(order).slice(0, 40)]));
-    Object.assign(ctx.state, { events: events.slice(0, KEEP), at: ctx.now, labels, open: {} });
+    Object.assign(ctx.state, { events: events.slice(0, KEEP), at: ctx.now, labels, open: {}, page: {} });
   },
   timeline(ctx) {
     const soon = ctx.state.events.flatMap(e => (e.a == null ? [] : [e.a, ends(e)])).filter(at => at > ctx.now && at < ctx.now + DAY);
-    return [...new Set([...soon, atClock(dayOf(ctx.now) + 1), atClock(dayOf(ctx.now) + 2)])].sort((a, b) => a - b).slice(0, 16).map(at => ({ at: at + 1000, state: {} }));
+    const nights = [1, 2].map(n => atClock(dayOf(ctx.now) + n));
+    return [...new Set([...soon, ...nights])].sort((a, b) => a - b).slice(0, 16).map(at => ({ at: at + 1000, state: at >= nights[0] ? { open: {}, page: {} } : {} }));
   },
   relevantNow: ctx => ctx.state.events.some(e => e.a != null && ctx.now >= e.a - HOUR / 2 && ctx.now < e.a + HOUR / 6),
   actions: {
     refresh: ctx => widget.load(ctx),
     open: (ctx, { n }) => { ctx.state.open = { ...ctx.state.open, [ctx.family]: n }; },
+    turn: (ctx, { by }) => { ctx.state.page = { ...ctx.state.page, [ctx.family]: Math.max(0, (ctx.state.page?.[ctx.family] ?? 0) + by) }; },
     step: (ctx, args) => widget.actions.open(ctx, args),
     close: ctx => { ctx.state.open = { ...ctx.state.open, [ctx.family]: undefined }; },
     async paint(ctx, { label }) {
@@ -208,36 +213,49 @@ widget = {
     const { width: W, height: H, state: s, family: f } = ctx, root = { containerBackground: { linear: [paper, paper] }, tint: accent, color: ink, fullBleed: true, padding: 0, ...FULL };
     const refresh = Button({ action: "refresh" }, Icon("arrow-clockwise", { label: "Refresh", font: 17, color: muted, width: 32, height: TOP }));
     const corner = f === "small" ? null : VStack({ padding: { top: EDGE, trailing: EDGE } }, refresh);
-    if (!s.at || !s.events.length) return ZStack({ ...root, align: "topTrailing" },
+    const flat = agenda(s.events, ctx.now).flatMap(({ list }) => list);
+    if (!s.at || !flat.length) return ZStack({ ...root, align: "topTrailing" },
       VStack({ align: "leading", spacing: 4, padding: 20, ...FULL, frameAlign: "leading" }, t(dayName(ctx, dayOf(ctx.now)), { font: 15, weight: "bold", color: accent }), Spacer(),
         t(s.at ? "All clear" : ctx.loadError ? "Can't reach mini" : "Loading", { font: 17, minScale: 0.8 }), t(s.at ? "Next 7 days" : ctx.loadError ? "Check Tailscale" : "Calendar", { weight: "regular", color: muted })), corner);
-    const flat = agenda(s.events, ctx.now).flatMap(({ list }) => list), chosen = s.events[s.open?.[f]], place = flat.indexOf(chosen);
+    const chosen = s.events[s.open?.[f]], place = flat.indexOf(chosen);
     if (chosen && place >= 0) return ZStack({ ...root, align: "topLeading" }, detail(ctx, chosen, s.events.indexOf(flat[place + 1])));
-    // Each page is packed here and is 1 row of the List, whose arrows turn it: the host alone would give each event the height of the tallest.
     const cols = { medium: 2, extraWide: 2 }[f] ?? 1, k = ["small", "medium"].includes(f) ? DENSE : ROOMY, lean = f === "medium" ? 8 : 0, w = (W - EDGE * (cols + 1)) / cols, room = H - 2 * EDGE - TOP - GAP, today = dayOf(ctx.now);
-    const build = days => {
-      const isNext = e => e.a != null && !e.x, lead = days.find(({ list }) => list.some(isNext)), up = lead?.list.find(isNext), views = [];
-      let items = days.flatMap(({ day, list }) => (day === lead?.day ? [up, ...list.filter(e => e !== up)] : list).map((e, j) => ({ e, day, n: list.length, head: !j, up: e === up })));
-      const page = (width, day) => {
-        items = items.map((it, i) => (i ? it : { ...it, head: true })).map(it => (it.day === day ? { ...it, head: false } : it));
+    const widths = cols > 1 ? [w - lean, w + lean] : [w], isNext = e => e.a != null && !e.x;
+    // A page starts with a day, whose date is its header, and the days after it fill the room that is left. The next page starts with the next day, or with the rest of this one.
+    const build = (days, { at, skip }) => {
+      let items = days.slice(at).flatMap(({ day, list, more }, i) => list.map((e, j) => ({ e, day, more, head: !j && i > 0 }))).slice(skip);
+      const all = items.length, up = skip ? null : items.find(it => isNext(it.e));
+      if (up) {
+        // What is next goes ahead of its day's all-day events, and takes over the day's name.
+        const first = items.findIndex(it => it.day === up.day), { head } = items[first];
+        items[first].head = false;
+        items.splice(items.indexOf(up), 1);
+        items.splice(first, 0, Object.assign(up, { up: true, head }));
+      }
+      const views = widths.map((width, i) => {
+        const [it] = items, name = it && (it.more ? "Multi-day" : dayName(ctx, it.day));
+        if (i && items[0]) items[0].head = false;
         const { rows, n, wide } = fit(ctx, items, width, room, k);
         items = items.slice(n);
-        return VStack({ align: "leading", spacing: GAP, maxWidth: "infinity", height: room, frameAlign: "topLeading" }, taps(ctx, rows, wide));
-      };
-      let full = false;
-      for (let i = 0; i < cols && (!i || items.length); i++) {
-        const last = i === cols - 1, width = w + (last ? lean : -lean), day = i ? items[0].day : today, head = { day, n: items.filter(p => p.day === day).length };
-        const bar = { height: TOP, align: "center", spacing: 6, padding: { leading: PAD, trailing: (f === "medium" ? !last : last && f !== "small") ? 32 : 0 }, ...LEFT }, name = i ? t(dayName(ctx, day), { font: 15, minScale: 0.85, ...LEFT }) : todayName(ctx, head), pages = [page(width, day)];
-        full = items.length > 0;
-        while (last && items.length && pages.length < 12) pages.push(page(width));
-        views.push(last ? List({ id: "events", spacing: GAP, width }, Header(bar, name), pages) : VStack({ align: "leading", spacing: GAP, width, maxHeight: "infinity", frameAlign: "topLeading" }, HStack(bar, name), pages));
-      }
-      return { views, full };
+        return { width, name, rows, wide };
+      });
+      const used = all - items.length, rest = days[at].list.length - skip - used;
+      return { views, day: days[at], left: items.length, next: rest > 0 ? { at, skip: skip + used } : at + 1 < days.length ? { at: at + 1, skip: 0 } : null };
     };
-    // Days-long events that do not start today go last when there is more than the first page holds.
-    const days = agenda(s.events, ctx.now), late = e => e.a == null && e.u - e.d > 1 && e.d !== today, all = build(days);
-    const { views } = all.full ? build([...days.map(({ day, list }) => ({ day, list: list.filter(e => !late(e)) })).filter(({ day, list }) => day === today || list.length), ...days.flatMap(({ list }) => list.filter(late).map(e => ({ day: e.d, list: [e] })))]) : all;
-    return ZStack({ ...root, align: f === "medium" ? "topLeading" : "topTrailing" }, HStack({ align: "top", spacing: EDGE, padding: EDGE, ...FULL, frameAlign: "topLeading" }, views), f === "medium" ? VStack({ padding: { top: EDGE, leading: EDGE + w - lean - 32 } }, refresh) : corner);
+    // Days-long events that do not start today get a page of their own at the end when the first page does not hold everything.
+    const every = agenda(s.events, ctx.now).filter(({ list }) => list.length), late = e => e.a == null && e.u - e.d > 1 && e.d !== today, start = { at: 0, skip: 0 }, long = every.flatMap(({ list }) => list.filter(late));
+    const days = long.length && build(every, start).left ? [...every.map(({ day, list }) => ({ day, list: list.filter(e => !late(e)) })).filter(({ list }) => list.length), { day: today, list: long, more: true }] : every;
+    const pages = [];
+    for (let from = start; from && pages.length < 40; from = pages.at(-1).next) pages.push(build(days, from));
+    const at = Math.min(s.page?.[f] ?? 0, pages.length - 1), { views, day } = pages[at];
+    const turn = (by, icon, label) => Button({ action: "turn", args: { by }, hidden: !pages[at + by], width: 32, height: TOP, label }, Icon(icon, { font: 17, color: muted, label, width: 32, height: TOP }));
+    const arrows = pages.length > 1 ? [turn(-1, "caret-left", "Earlier"), turn(1, "caret-right", "Later")] : null;
+    return VStack({ ...root, padding: EDGE, align: "leading", spacing: GAP, frameAlign: "topLeading" }, HStack({ align: "top", spacing: EDGE }, views.map(({ width, name, rows, wide }, i) => {
+      const last = i === cols - 1, tools = [f === "medium" && !i ? refresh : null, last ? arrows : null, last && f !== "small" && f !== "medium" ? refresh : null];
+      return VStack({ align: "leading", spacing: GAP, width, height: H - 2 * EDGE, frameAlign: "topLeading" },
+        HStack({ height: TOP, spacing: 0, ...LEFT }, HStack({ spacing: 6, padding: { leading: PAD }, ...LEFT }, i ? (!name ? null : t(name, { font: 15, minScale: 0.85, ...LEFT })) : pageName(ctx, day)), tools),
+        taps(ctx, rows, wide));
+    })));
   },
   extraWide: ctx => widget.render(ctx),
   lockScreen: {
