@@ -217,10 +217,9 @@ try {
         border: style.borderLeftWidth, ink: getComputedStyle(card.querySelector(".event-time")).color };
     }));
     assert.deepEqual(renderedColors.map(card => card.source), ["#ed4030", "#b9a5ef"]);
-    assert.match(renderedColors[0].fill, /^rgba\(237, 64, 48, 0\.32/);
-    assert.match(renderedColors[1].fill, /^rgba\(185, 165, 239, 0\.32/);
+    assert.deepEqual(renderedColors.map(card => card.fill), ["rgb(237, 64, 48)", "rgb(185, 165, 239)"]);
     assert.ok(renderedColors.every(card => card.border === "0px"));
-    assert.notEqual(renderedColors[0].ink, renderedColors[1].ink);
+    assert.deepEqual(renderedColors.map(card => card.ink), ["rgb(20, 24, 26)", "rgb(20, 24, 26)"]);
   }
   const titleRange = testPage.getByRole("button", { name: "11:00 AM–1:45 PM, Music session" });
   assert.equal(await titleRange.locator(".event-time").textContent(), "11–145");

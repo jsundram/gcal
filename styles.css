@@ -3,24 +3,27 @@
   --paper:#faf9f6; --ink:#202629; --muted:#5b666b; --line:#d6dad7;
   --band:#edefeb; --empty:#f3f4f0; --today:#e7eff5; --accent:#255b87;
   --card:var(--paper); --radius:7px; --maxw:440px;
-  --marker-ink:34%; --accent-ink:83%;
   font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
 }
 :root[data-theme="dark"] {
   color-scheme:dark;
   --paper:#1b1e20; --ink:#eff2ef; --muted:#adb7b8; --line:#383f40;
   --band:#252a2b; --empty:#202425; --today:#243640; --accent:#a4c8e9;
-  --marker-ink:23%; --accent-ink:72%;
 }
 @media (prefers-color-scheme:dark) {
   :root:not([data-theme="light"]) {
     color-scheme:dark;
     --paper:#1b1e20; --ink:#eff2ef; --muted:#adb7b8; --line:#383f40;
     --band:#252a2b; --empty:#202425; --today:#243640; --accent:#a4c8e9;
-    --marker-ink:23%; --accent-ink:72%;
   }
 }
 * { box-sizing:border-box; }
+/* From pwa-starter bc931bd. iOS 26+ blurs the top of an installed app unless it finds a solid, full-width fixed element
+   4px below the top center. The band must be in the HTML, and nothing fixed may cover it there. */
+#top-edge { display:none; }
+@media (display-mode:standalone) {
+  #top-edge { display:block; position:fixed; inset:0 0 auto; height:6px; background-color:var(--paper); z-index:40; }
+}
 [hidden] { display:none !important; }
 html,body { margin:0; background:var(--paper); color:var(--ink); }
 button,select { color:inherit; font:inherit; }
@@ -77,27 +80,17 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .cell.empty { background:var(--empty); }
 .today-row .cell.empty { background:color-mix(in srgb, var(--empty) 75%, var(--today)); }
 .all-day { padding-bottom:0; }
-@supports (color:color-mix(in srgb, red, black)) {
-  .calendar-tag,#calendar-options i {
-    --event-marker:color-mix(in srgb, var(--event-color), var(--ink) var(--marker-ink));
-  }
-  .event {
-    --event-label:color-mix(in srgb, var(--event-color), var(--ink) var(--accent-ink));
-  }
-}
 .event {
   display:block; width:100%; text-align:left;
-  background-color:var(--event-tint);
+  background:var(--event-color); color:var(--event-ink);
   padding:2px 3px; min-height:20px;
   font-size:13px; line-height:16px; font-weight:650; letter-spacing:-.01em;
 }
-.event:focus-visible { outline-offset:-2px; }
+.event:focus-visible { outline-color:currentColor; outline-offset:-3px; }
 .event-text { display:block; overflow:hidden; overflow-wrap:anywhere; }
 .matrix .event-text { max-height:calc(var(--lines) * 16px); }
-.event-time { color:var(--event-label, var(--ink)); font-size:11.5px; line-height:1; font-weight:780; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.event-time { font-size:11.5px; line-height:1; font-weight:450; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .all-day .event-time { text-transform:uppercase; font-size:10px; }
-.all-day .event,.all-day-band .event { background:var(--band); }
-.all-day .event-text,.all-day-band .event-text { color:var(--event-label, var(--ink)); }
 .birthday-label { display:inline-flex; align-items:center; gap:1px; min-width:0; max-width:100%; vertical-align:top; }
 .birthday-name { min-width:0; overflow:hidden; white-space:nowrap; }
 .birthday-mark { flex:none; display:grid; place-items:center; width:9px; height:9px; font-size:8px; line-height:1; overflow:hidden; }
@@ -116,7 +109,7 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .agenda .event { padding:5px; font-size:15px; line-height:19px; }
 .agenda .event-text { display:block; }
 .agenda .event-time,.event-meta { font-size:12px; }
-.event-meta { display:block; color:var(--muted); }
+.event-meta { display:block; font-weight:450; }
 .empty-agenda { margin:12px 4px; font-size:13px; color:var(--muted); }
 .month {
   --axis:18px; --date-height:20px; --header-line:10px; --plot-height:54px;
@@ -141,8 +134,8 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .outside .month-day-header { background:var(--empty); }
 .month-header-event {
   display:block; overflow:hidden; white-space:nowrap; padding-inline:1px; font-size:8px;
-  line-height:var(--header-line); font-weight:640; color:var(--ink);
-  color:color-mix(in srgb,var(--event-color) 30%,var(--ink));
+  line-height:var(--header-line); font-weight:640;
+  background:var(--event-color); color:var(--event-ink); border-bottom:1px solid var(--band);
 }
 .month-header-event .birthday-label { display:flex; height:var(--header-line); }
 .month-header-event .birthday-mark { width:7px; height:7px; font-size:6px; }
@@ -161,12 +154,11 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .month-clock span { align-self:center; justify-self:end; padding-inline-end:1px; }
 .compact-clock .month-clock { font-size:7px; }
 .month-block,.month-event-name {
-  position:absolute; background-color:var(--event-tint);
-  background-color:color-mix(in srgb,var(--event-color) 27%,var(--paper));
+  position:absolute; background:var(--event-color);
 }
 .month-block { min-height:1px; }
 .month-event-name {
-  color:var(--ink); font-size:8px; line-height:10px; font-weight:640; white-space:nowrap; overflow:hidden; padding-inline:1px;
+  color:var(--event-ink); font-size:8px; line-height:10px; font-weight:640; white-space:nowrap; overflow:hidden; padding-inline:1px;
 }
 @media (orientation:landscape) and (max-height:540px) {
   .month { --date-height:16px; --header-line:9px; }
@@ -187,6 +179,7 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
   -webkit-mask:radial-gradient(closest-side,transparent 48%,#000 52%); mask:radial-gradient(closest-side,transparent 48%,#000 52%);
 }
 .year-bar {
+  background:var(--event-color); color:var(--event-ink);
   min-width:0; margin:.5px 1px .5px 0; padding-inline:3px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:center;
   font-size:min(var(--line) - 1px, 13px); font-weight:650; line-height:calc(var(--line) + .4px);
 }
@@ -205,7 +198,7 @@ dialog h2 { margin:0 0 10px; font-size:19px; line-height:1.2; }
 dialog h3 { margin:13px 0 4px; font-size:14px; }
 dialog p,dialog label,dialog a,dialog select { font-size:13px; }
 dialog p { margin:6px 0; }
-.calendar-tag { display:inline-block; border-left:3px solid var(--event-marker, var(--event-color)); padding-left:5px; color:var(--muted); font-size:12px; }
+.calendar-tag { display:inline-block; border-left:3px solid var(--event-color); padding-left:5px; color:var(--muted); font-size:12px; }
 .description { white-space:pre-wrap; }
 .detail-location { font-weight:650; }
 .birthday-copies button { display:block; min-height:44px; text-align:left; color:var(--accent); }
@@ -214,7 +207,7 @@ fieldset { border:1px solid var(--line); padding:1px 6px; margin:8px 0; }
 legend { font-size:12px; padding:0 4px; }
 #calendar-options label { display:flex; gap:8px; align-items:center; min-height:32px; }
 #calendar-options input { margin:0; accent-color:var(--accent); }
-#calendar-options i { background-color:var(--event-marker, var(--event-color)); width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+#calendar-options i { background-color:var(--event-color); width:8px; height:8px; border-radius:50%; flex-shrink:0; }
 .actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .actions button,.actions a {
   display:inline-grid; place-items:center; min-height:36px; border:1px solid var(--line);

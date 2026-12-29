@@ -62,9 +62,16 @@ function appendEventName(target, event, prefix = "", whole = false) {
   target.append(document.createTextNode(prefix), birthday);
 }
 
+// The widget's rule: a label's color shows exactly as chosen, and the words on it turn dark or white.
+function inkOn(color) {
+  const [r, g, b] = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255)
+    .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b > .19 ? "#14181a" : "#fff";
+}
+
 function setEventColor(element, event) {
   element.style.setProperty("--event-color", event.color);
-  element.style.setProperty("--event-tint", event.color + "52");
+  element.style.setProperty("--event-ink", inkOn(event.color));
 }
 
 function countText(count) {
@@ -286,12 +293,6 @@ function monthView({ selected, range, groups, today, onDay }) {
   return month;
 }
 
-function inkOn(color) {
-  const [r, g, b] = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255)
-    .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
-  return .2126 * r + .7152 * g + .0722 * b > .19 ? "#14181a" : "#fff";
-}
-
 function colorRing(colors) {
   const ring = node("i", "year-ring");
   const share = 100 / colors.length;
@@ -349,8 +350,7 @@ function yearView({ selected, range, groups, today, onWeek }) {
       const { span, from, to, lane, column, length } = bar;
       const element = node("span", ["year-bar", from === span.from && "begins", to === span.to && "ends"].filter(Boolean).join(" "));
       element.style.gridArea = `${lane + 1} / ${column + 2} / auto / span ${length}`;
-      element.style.backgroundColor = span.event.color;
-      element.style.color = inkOn(span.event.color);
+      setEventColor(element, span.event);
       if (widest.get(span) === bar) appendTitle(element, shortTitle(span.title));
       row.append(element);
     }

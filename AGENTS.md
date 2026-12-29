@@ -16,6 +16,8 @@
 - When the owner reports an odd case, look for the rule it breaks before patching the case. Add no embellishment they did not ask for.
 - An empty day is peaceful. Do not fill it. Size, position, color and corners each mean something, so none varies for decoration.
 
+- A label's color shows exactly as chosen in every view and in the widget: flat, never tinted, mixed or dimmed. The words on it turn dark or white (`inkOn`).
+
 ## Code and verification
 
 - Start with the issue and the relevant files. `calendar-model.js` handles time and color rules, `calendar-view.js` handles presentation, and `app.js` handles interactions and refresh. `server/google.js` integrates with Google and `server/server.js` handles authorization and API routes.
