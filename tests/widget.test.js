@@ -15,6 +15,13 @@ const timed = (summary, from, to, more) => ({ id: summary, summary, start: { dat
 const dated = (summary, days = 1, more) => ({ id: summary, summary, start: { date: day }, end: { date: addDays(day, days) }, ...more });
 const rows = events => plain(rowsOf({ events }));
 
+test("the duplicate rules are the app's, word for word", () => {
+  const block = text => /\/\/ <duplicates>[\s\S]+\/\/ <\/duplicates>/.exec(text)[0];
+  assert.equal(block(source), block(readFileSync(new URL("../calendar-model.js", import.meta.url), "utf8")));
+  const shown = rows([timed("Dinner at Example Cafe", 19, 21), timed("Reservation at Example Cafe", 19, 20), timed("6pm The Lantern Room", 8, 9), timed("Swim", 8, 9)]);
+  assert.deepEqual(shown.map(({ t }) => t).sort(), ["Dinner at Example Cafe", "Lantern Room", "Swim"]);
+});
+
 test("title times parse as in the app", () => {
   const titles = ["5pm Show", "5 p.m. Show", "5? pm Show", "7 p.m.? Show", "11am–1:45pm Show", "9-10:30am Show", "4 to 6pm Show", "10pm-1am Show", "noon Show", "midnight? Show", "08:30 Show", "19:30 Show",
     "830p Show", "5 Show", "4tets", "13pm Show", "9:75 Show", "2026 plans", "3-4 Show", "7:30: Show", "Show 5pm", "5pm"];

@@ -6,8 +6,9 @@ import { fitCalendar, heading, renderCalendar, showDetails, labelPanel } from ".
 import { startShell } from "./pwa.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v10";
+const APP_V = "gcal-v11";
 const REFRESH_MS = 5 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const $ = id => document.getElementById(id);
 const scroll = $("scroll");
 const settings = $("settings");
@@ -86,17 +87,18 @@ function paint() {
   const focused = document.activeElement;
   const y = scroll.scrollTop;
   const preview = !connected;
-  const source = preview ? demoData(selected, fixture || "typical", mode === "month" ? range : null) : null;
+  const source = preview ? demoData(selected, fixture || "typical", ["month", "year"].includes(mode) ? range : null) : null;
   const shown = preview ? normalize(source.events, source.calendars, null, range) : groups;
   const title = heading(mode, selected, range);
   $("title").textContent = title;
-  $("period").textContent = mode === "week" ? `Week view · ${localDate(selected).getFullYear()}` : (mode === "day" ? "Day view" : "Month view");
+  $("period").textContent = mode === "week" ? `Week view · ${localDate(selected).getFullYear()}` : { day: "Day view", month: "Month view", year: "Year view" }[mode];
   $("previous").setAttribute("aria-label", `Previous ${mode}`);
   $("next").setAttribute("aria-label", `Next ${mode}`);
   for (const button of document.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", button.dataset.mode === mode);
   renderCalendar(app, mode, {
     selected, range, groups: shown, today: dateKey(), preview, loaded: coverage.has(selected),
     onDay: day => navigate(day, "day"),
+    onWeek: day => navigate(day, "week"),
     onEvent: openEvent,
   });
   renderStatus();
@@ -248,7 +250,7 @@ async function loadView(force = false) {
   renderSettings();
   if (!navigator.onLine) return;
   const oldest = Math.min(...validDays().map(key => coverage.get(key) || 0));
-  if (force || Date.now() - oldest >= REFRESH_MS) await refresh();
+  if (force || Date.now() - oldest >= REFRESH_MS) await refresh(force);
 }
 
 async function fetchRange(bounds, items, colors, timeZone, valid, foreground = false) {
@@ -269,27 +271,51 @@ async function fetchRange(bounds, items, colors, timeZone, valid, foreground = f
   return { snapshot, saved };
 }
 
-async function refresh() {
+// The API answers 45 days at most, so a year takes one request a month, nearest today first.
+// Distant months change rarely and wait a day unless a refresh asks for everything.
+function dueRanges(everything) {
+  if (mode !== "year") return [range];
+  const year = selected.slice(0, 4), today = dateKey();
+  const edges = [range.start, ...Array.from({ length: 11 }, (_, index) => addMonths(year + "-01-01", index + 1)), range.end];
+  const distance = ({ start, end }) => today < start ? localDate(start) - localDate(today) : today >= end ? localDate(today) - localDate(end) : 0;
+  return edges.slice(1).map((end, index) => ({ start: edges[index], end }))
+    .filter(span => everything || Date.now() - Math.min(...keysBetween(span.start, span.end).map(key => coverage.get(key) || 0))
+      >= (distance(span) < 31 * DAY_MS ? REFRESH_MS : DAY_MS))
+    .sort((a, b) => distance(a) - distance(b));
+}
+
+async function refresh(everything = false) {
   if (!connected || !navigator.onLine || disconnecting) { renderStatus(); return; }
   if (activeRefresh?.generation === generation) return activeRefresh.promise;
-  const run = generation, bounds = range, timeZone = currentZone;
+  const run = generation, bounds = range, timeZone = currentZone, due = dueRanges(everything);
+  if (!due.length && !issue) { renderStatus(); return; }
   const valid = () => run === generation && get(connectedKey);
   const promise = (async () => {
     try {
       const { calendars: items, colors } = await request("/api/calendars");
       if (!valid()) return;
-      const result = await fetchRange(bounds, items, colors, timeZone, valid, true);
-      if (!result || !valid()) return;
-      const changed = JSON.stringify([...groups]) !== JSON.stringify([...result.snapshot]);
       calendars = items;
-      groups = result.snapshot;
-      coverage = new Map([...groups.keys()].map(key => [key, result.saved]));
-      lastRefresh = result.saved;
+      for (let index = 0; index < due.length; index += 3) {
+        const results = await Promise.all(due.slice(index, index + 3)
+          .map(span => fetchRange(span, items, colors, timeZone, valid, true)));
+        if (!valid()) return;
+        let changed = false;
+        for (const { snapshot, saved } of results) {
+          for (const [key, events] of snapshot) {
+            changed ||= JSON.stringify(groups.get(key)) !== JSON.stringify(events);
+            groups.set(key, events);
+            coverage.set(key, saved);
+          }
+          lastRefresh = saved;
+        }
+        if (index + 3 >= due.length) issue = "";
+        if (changed || (mode === "day" && !app.querySelector(".event"))) paint();
+        else { renderStatus(); fitCalendar(app, scroll); }
+      }
       issue = "";
-      if (changed || (mode === "day" && !app.querySelector(".event"))) paint();
-      else { renderStatus(); fitCalendar(app, scroll); }
+      renderStatus();
       renderSettings();
-      if (mode !== "month") {
+      if (["day", "week"].includes(mode)) {
         const adjacent = { start: addDays(bounds.start, -7), end: addDays(bounds.end, 7) };
         for (const nearby of [{ start: adjacent.start, end: bounds.start }, { start: bounds.end, end: adjacent.end }]) {
           if (!valid()) break;
@@ -329,7 +355,7 @@ function navigate(day, view = mode, rememberDay = true) {
   loadView();
 }
 function step(delta) {
-  if (mode === "month") navigate(addMonths(selected, delta, preferredDay), mode, false);
+  if (["month", "year"].includes(mode)) navigate(addMonths(selected, delta * (mode === "year" ? 12 : 1), preferredDay), mode, false);
   else navigate(addDays(selected, delta * (mode === "week" ? 7 : 1)));
 }
 
@@ -442,13 +468,13 @@ scroll.addEventListener("touchend", event => {
   }
 }, { passive: false });
 new ResizeObserver(() => fitCalendar(app, scroll)).observe(scroll);
-window.addEventListener("online", refresh);
+window.addEventListener("online", () => refresh());
 window.addEventListener("offline", renderStatus);
 settings.addEventListener("close", () => window.InstallHint.hide());
 window.addEventListener("storage", event => {
   if (event.key === connectedKey && !isDemoLink && Boolean(get(connectedKey)) !== connected) location.reload();
 });
 Theme.init();
-startShell(APP_V, VER_PREFIX, refresh, resume);
+startShell(APP_V, VER_PREFIX, () => refresh(true), resume);
 setInterval(() => { if (!document.hidden) resume(); }, REFRESH_MS);
 loadView(true);

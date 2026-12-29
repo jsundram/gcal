@@ -71,7 +71,15 @@ try {
         await page.getByRole("button", { name: "Month", exact: true }).click();
         await page.waitForSelector(".month");
         await page.screenshot({ path: join(output, "month-402-light.png") });
-        await page.getByRole("button", { name: "Week", exact: true }).click();
+        await page.getByRole("button", { name: "Year", exact: true }).click();
+        const rows = page.locator(".year-week");
+        assert.equal(await rows.count(), 53);
+        assert.ok(await page.locator(".scroll").evaluate(el => el.scrollHeight <= el.clientHeight));
+        assert.equal(await page.getByText("Cancelled: Lake weekend").count(), 0);
+        await page.screenshot({ path: join(output, "year-402-light.png") });
+        await page.getByRole("button", { name: /^Week of Monday, March 30, 2026.*Lisbon/ }).click();
+        assert.equal(await page.locator("h1").textContent(), "Mar 30 – Apr 5");
+        await page.getByRole("button", { name: "Today" }).click();
         await page.waitForFunction(() => navigator.serviceWorker.controller);
         await context.setOffline(true);
         await page.reload();

@@ -1,5 +1,5 @@
 // gcal's day view: what is left of today. The arrows go to the days ahead.
-// Title times, birthdays and strikes follow calendar-model.js in jsundram/gcal; tests/widget.test.js there holds the two together.
+// Title times, birthdays, strikes and duplicates follow calendar-model.js in jsundram/gcal; tests/widget.test.js there holds the two together.
 const API = "https://mini.tail8b0808.ts.net/gcal/api/", DAY = 86400000, HOUR = 3600000, EVERY = 30, DAYS = 7, KEEP = 60;
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" }, LEFT = { maxWidth: "infinity", frameAlign: "leading" }, P = { privacy: true };
 const ground = { light: "#D9DCD6", dark: "#0C0D0E" }, head = { light: "#FDFCFA", dark: "#26292C" }, ink = { light: "#202629", dark: "#EFF2EF" }, muted = { light: "#5B666B", dark: "#ADB7B8" };
@@ -39,6 +39,59 @@ const birthdayName = title => {
   return name && /^\p{L}[\p{L}\p{M}.'’ -]*$/u.test(name) && !/^(birthday|happy)\b/iu.test(name) ? name.split(/\s+/)[0] : null;
 };
 
+// <duplicates> widget/widget.js carries this block word for word.
+// Words that many unrelated events share, so they say nothing about which event this is.
+const DULL = new Set(("the and for with from our stay reservation flight train trip breakfast brunch lunch dinner supper coffee drinks call meeting meet chat "
+  + "visit visiting appointment birthday bday party concert rehearsal lesson session festival music chamber quartet quartets weekend weekly min minutes pick pickup drop").split(" "));
+const nameKey = title => title.toLowerCase().replace(/\s*\b20\d\d\W*$/, "").replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const telling = title => new Set((title.replace(/['’]s\b/gi, "").toLowerCase().match(/\p{L}{3,}/gu) || []).filter(word => !DULL.has(word)));
+const onlinePlace = /https?:|zoom|google meet|teams/i, personal = /birthday|anniversary|\(\d{4}\)\s*$/i;
+const within = (a, b) => ` ${b} `.includes(` ${a} `) || ` ${a} `.includes(` ${b} `);
+
+function samePlace(a, b) {
+  if (!a || !b || onlinePlace.test(a + b)) return false;
+  const [x, y] = [a, b].map(nameKey);
+  return x === y || x.includes(" ") && y.includes(" ") && within(x, y);
+}
+
+// Each item has a title, start and end in ms, and maybe allDay, place and label. Starts are the ones shown, so a title's time counts.
+function isDuplicate(a, b) {
+  if (a.start !== b.start && !(a.start < b.end && b.start < a.end)) return false;
+  if (a.allDay && b.allDay && (personal.test(a.title) || personal.test(b.title))) return false;
+  const [x, y] = [a, b].map(item => telling(item.title));
+  const shared = [...x].filter(word => y.has(word)).length, smaller = Math.min(x.size, y.size);
+  if (a.start === b.start && !a.allDay === !b.allDay) {
+    if (samePlace(a.place, b.place) || shared && 2 * shared >= smaller) return true;
+    if (a.end === b.end && [a, b].every(({ title }) => title.startsWith("Stay at "))) return true;
+  }
+  const [name, other] = [a, b].map(({ title }) => nameKey(title.replace(/^Reservation at (.+?)( - [^-]+)?$/, "$1")));
+  if (name && name === other && [a, b].every(({ start, end }) => end - start > 90000000)) return true;
+  if ([a, b].some(({ title }) => title.startsWith("Reservation at ")) && Math.min(name.length, other.length) > 3 && within(name, other)) return true;
+  if ([a, b].every(({ title }) => /✈|\bflight\b/i.test(title))) {
+    const [flights, others] = [a, b].map(({ title }) => (title.match(/\d{2,4}/g) || []).map(Number));
+    const [city, otherCity] = [a, b].map(({ title }) => /^Flight to (.+) \(/.exec(title)?.[1]);
+    if (flights.some(number => others.includes(number)) || city && city === otherCity) return true;
+  }
+  return !a.allDay && !b.allDay && Math.abs(a.start - b.start) <= 900000 && shared > 1 && shared === smaller;
+}
+
+// Maps each repeated item to the one that stands for it: the owner's before Gmail's, then a labeled, longer or placed one.
+function findDuplicates(items) {
+  const automatic = ({ title }) => /^(?:(?:Flight|Train) to|(?:Reservation|Stay) at) /.test(title);
+  const ranks = [item => !automatic(item), item => Boolean(item.label), item => item.end - item.start, item => Boolean(item.place), item => item.title.length];
+  const ranked = [...items].sort((a, b) => ranks.reduce((order, rank) => order || rank(b) - rank(a), 0));
+  const stands = new Map();
+  for (const [index, item] of ranked.entries()) {
+    const twin = ranked.slice(0, index).find(earlier => isDuplicate(item, earlier));
+    if (twin) stands.set(item, stands.get(twin) || twin);
+  }
+  return stands;
+}
+
+// Compact views drop opening words that carry nothing. Details keep the whole title.
+const shortTitle = title => title.replace(/^(~~)?(?:(?:stay|reservation) at )?(?:the )?(?=\S)/i, "$1");
+// </duplicates>
+
 // Days are whole numbers in the iPhone's own zone, as in the app.
 const dayOf = ms => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
 const dateDay = date => Date.parse(date + "T00:00Z") / DAY;
@@ -63,7 +116,10 @@ const normalize = e => {
 const rowsOf = d => {
   if (!Array.isArray(d?.events)) throw new Error("the mini gave another shape");
   const seen = new Set();
-  return d.events.map(normalize).filter(e => e && !(e.t.endsWith("🧁") && (seen.has(e.d + e.t) || !seen.add(e.d + e.t))));
+  const items = d.events.map(raw => ({ raw, e: normalize(raw) })).filter(({ e }) => e && !(e.t.endsWith("🧁") && (seen.has(e.d + e.t) || !seen.add(e.d + e.t))))
+    .map(({ raw, e }) => ({ e, title: e.a == null ? String(raw.summary ?? "") : e.t, allDay: e.a == null, place: raw.location, label: e.s, start: e.a ?? atClock(e.d), end: e.a == null ? atClock(e.u) : e.b }));
+  const repeated = findDuplicates(items);
+  return items.filter(item => !repeated.has(item)).map(({ e }) => ({ ...e, t: shortTitle(e.t) }));
 };
 const ends = e => (e.a == null ? atClock(e.u) : e.b > e.a ? e.b : e.a + HOUR);
 // An event over days, such as a trip. It stands on its first day; after that it is no news, and today shows only its initial.

@@ -172,6 +172,27 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
   .month { --date-height:16px; --header-line:9px; }
   .month-day-heading b { height:15px; }
 }
+.year { --line:10px; }
+.year-head,.year-week { display:grid; grid-template-columns:32px repeat(7,minmax(0,1fr)); width:100%; }
+.year-head { color:var(--muted); font-size:9px; font-weight:650; line-height:14px; text-align:center; text-transform:uppercase; }
+.year-week { grid-template-rows:repeat(var(--lines),var(--line)); }
+.year-month { grid-row:1 / -1; padding-inline-start:5px; text-align:left; font-size:11px; font-weight:750; line-height:var(--line); white-space:nowrap; }
+.year-day { grid-row:1 / -1; display:grid; place-items:center; min-width:0; --edge:color-mix(in srgb,var(--muted) 45%,var(--paper)); }
+.year-day.weekend { background:var(--band); }
+.year-day.month-top { box-shadow:inset 0 1px var(--edge); }
+.year-day.month-side { box-shadow:inset 1px 1px var(--edge); }
+.year-ring {
+  --size:min(var(--line) - 1px, 15px); width:calc(var(--size)); height:calc(var(--size)); border-radius:50%;
+  background:conic-gradient(var(--colors));
+  -webkit-mask:radial-gradient(closest-side,transparent 48%,#000 52%); mask:radial-gradient(closest-side,transparent 48%,#000 52%);
+}
+.year-bar {
+  min-width:0; margin:.5px 1px .5px 0; padding-inline:3px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:center;
+  font-size:min(var(--line) - 1px, 13px); font-weight:650; line-height:calc(var(--line) + .4px);
+}
+.year-bar.begins { border-start-start-radius:5px; border-end-start-radius:5px; }
+.year-bar.ends { border-start-end-radius:5px; border-end-end-radius:5px; }
+.year-today { grid-row:1 / -1; border:1.5px solid var(--ink); border-radius:3px; }
 dialog {
   position:fixed; width:min(440px, calc(100% - 16px)); max-width:100%; max-height:85dvh;
   padding:15px; border:1px solid var(--line); border-radius:8px; background:var(--paper);

@@ -1,8 +1,9 @@
-import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays } from "./calendar-model.js";
+import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays, shortTitle, yearSummary } from "./calendar-model.js";
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dateTitle = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const monthName = new Intl.DateTimeFormat(undefined, { month: "short" });
 const monthTitle = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
 const dateTime = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 
@@ -63,9 +64,9 @@ function displayEvents(events = []) {
   return visible;
 }
 
-function appendEventName(target, event, prefix = "") {
+function appendEventName(target, event, prefix = "", whole = false) {
   if (!event.birthdayName) {
-    appendTitle(target, event.title, prefix);
+    appendTitle(target, whole ? event.title : shortTitle(event.title), prefix);
     return;
   }
   const name = node("span", "birthday-name");
@@ -88,6 +89,7 @@ function countText(count) {
 
 export function heading(mode, selected, { start, end }) {
   if (mode === "day") return dateTitle.format(localDate(selected));
+  if (mode === "year") return selected.slice(0, 4);
   if (mode === "month") return monthTitle.format(localDate(selected));
   return shortDate.formatRange(localDate(start), localDate(addDays(end, -1)));
 }
@@ -117,7 +119,7 @@ function card(event, onEvent, agenda = false) {
     : event.continuation ? "↳"
     : agenda ? eventTime(event) + (event.tentative ? "?" : "") : eventTime(event, true);
   if (!event.birthdayName) text.append(node("span", "event-time", time));
-  appendEventName(text, event, event.birthdayName ? "" : "\u00a0");
+  appendEventName(text, event, event.birthdayName ? "" : "\u00a0", agenda);
   button.append(text);
   if (agenda) {
     const info = [event.location];
@@ -300,7 +302,85 @@ function monthView({ selected, range, groups, today, onDay }) {
   return month;
 }
 
-const views = { week: weekView, day: dayView, month: monthView };
+function inkOn(color) {
+  const [r, g, b] = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255)
+    .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b > .19 ? "#14181a" : "#fff";
+}
+
+function colorRing(colors) {
+  const ring = node("i", "year-ring");
+  const share = 100 / colors.length;
+  ring.style.setProperty("--colors", colors.map((color, index) => `${color} ${index * share}% ${(index + 1) * share}%`).join(","));
+  return ring;
+}
+
+function yearView({ selected, range, groups, today, onWeek }) {
+  const year = selected.slice(0, 4);
+  const { spans, colors } = yearSummary(groups, today);
+  const first = year + "-01-01", stop = `${+year + 1}-01-01`;
+  const days = keysBetween(range.start, range.end);
+  const weeks = [];
+  for (let index = 0; index < days.length; index += 7) {
+    const week = days.slice(index, index + 7), next = addDays(week[6], 1);
+    const lanes = [];
+    const bars = spans.flatMap(span => {
+      const from = [span.from, week[0], first].sort().at(-1), to = [span.to, next, stop].sort()[0];
+      if (from >= to) return [];
+      const free = lanes.findIndex(end => end <= from);
+      const lane = free < 0 ? lanes.length : free;
+      lanes[lane] = to;
+      return [{ span, from, to, lane, column: week.indexOf(from), length: keysBetween(from, to).length }];
+    });
+    weeks.push({ week, bars, lines: Math.max(1, lanes.length) });
+  }
+  const widest = new Map();
+  for (const bar of weeks.flatMap(({ bars }) => bars)) {
+    if (!(widest.get(bar.span)?.length >= bar.length)) widest.set(bar.span, bar);
+  }
+
+  const view = node("div", "year");
+  const head = node("div", "year-head");
+  head.append(node("span"), ...days.slice(0, 7).map(day => node("span", "", weekday.format(localDate(day)))));
+  view.append(head);
+  for (const { week, bars, lines } of weeks) {
+    const row = node("button", "year-week");
+    row.type = "button";
+    row.style.setProperty("--lines", lines);
+    row.onclick = () => onWeek(week.includes(today) ? today : week[0]);
+    const busy = week.filter(day => day.startsWith(year) && colors.get(day)?.length).length;
+    row.setAttribute("aria-label", [`Week of ${dateTitle.format(localDate(week[0]))}`,
+      ...new Set(bars.map(({ span }) => plainTitle(span.title))), busy && `other events on ${busy} ${busy === 1 ? "day" : "days"}`].filter(Boolean).join(", "));
+    const label = node("span", "year-month", +week[0].slice(8) <= 7 ? monthName.format(localDate(week[0])) : "");
+    row.append(label);
+    for (const [column, day] of week.entries()) {
+      const date = +day.slice(8), inside = day.startsWith(year);
+      const cell = node("span", ["year-day", column > 4 && "weekend", inside && date <= 7 && "month-top", inside && date === 1 && column && "month-side"].filter(Boolean).join(" "));
+      cell.style.gridColumn = column + 2;
+      const covered = bars.some(({ from, to }) => day >= from && day < to);
+      if (inside && !covered && colors.get(day)?.length) cell.append(colorRing(colors.get(day)));
+      row.append(cell);
+    }
+    for (const bar of bars) {
+      const { span, from, to, lane, column, length } = bar;
+      const element = node("span", ["year-bar", from === span.from && "begins", to === span.to && "ends"].filter(Boolean).join(" "));
+      element.style.gridArea = `${lane + 1} / ${column + 2} / auto / span ${length}`;
+      element.style.backgroundColor = span.event.color;
+      element.style.color = inkOn(span.event.color);
+      if (widest.get(span) === bar) appendTitle(element, shortTitle(span.title));
+      row.append(element);
+    }
+    if (week.includes(today) && today.startsWith(year)) {
+      const mark = node("span", "year-today");
+      mark.style.gridColumn = week.indexOf(today) + 2;
+      row.append(mark);
+    }
+    view.append(row);
+  }
+  return view;
+}
+
+const views = { week: weekView, day: dayView, month: monthView, year: yearView };
 export function renderCalendar(container, mode, options) {
   container.replaceChildren(views[mode](options));
 }
@@ -309,6 +389,11 @@ export function fitCalendar(app, scroll) {
   const budget = scroll.clientHeight - scroll.querySelector(".status-row").offsetHeight;
   const month = app.querySelector(".month");
   if (month) fitMonth(month, budget);
+  const year = app.querySelector(".year");
+  if (year) {
+    const lines = [...year.querySelectorAll(".year-week")].reduce((sum, row) => sum + Number(row.style.getPropertyValue("--lines")), 0);
+    year.style.setProperty("--line", `${Math.max(10, (budget - year.querySelector(".year-head").offsetHeight) / lines)}px`);
+  }
   const grid = app.querySelector(".matrix");
   if (!grid) return;
   grid.classList.remove("tight");
@@ -394,10 +479,11 @@ export function showDetails(dialog, event, labels, onEvent) {
   body.append(...lines.map(line => node("p", "detail-time", line)));
   if (event.location) body.append(node("p", "detail-location", event.location));
   if (event.description) body.append(node("p", "description", event.description));
-  if (event.birthdayCopies?.length) {
+  const alsoListed = [event.birthdayCopies, event.copies].flatMap(copies => copies || []);
+  if (alsoListed.length) {
     const copies = node("section", "birthday-copies");
     copies.append(node("h3", "", "Also listed as"));
-    for (const copy of event.birthdayCopies) {
+    for (const copy of alsoListed) {
       const button = node("button");
       button.type = "button";
       appendTitle(button, copy.originalTitle);

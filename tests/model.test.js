@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addDays, addMonths, bandOf, compactTime, eventColor, localDate, normalize, parseTimePrefix, viewRange, weekStart } from "../calendar-model.js";
+import { addDays, addMonths, bandOf, compactTime, eventColor, localDate, normalize, parseTimePrefix, shortTitle, viewRange, weekStart, yearSummary } from "../calendar-model.js";
 
 process.env.TZ = "America/New_York";
 const cal = { id: "work", summary: "Office", backgroundColor: "#abcdef" };
@@ -106,4 +106,66 @@ test("calendar overrides, cancelled updates, duplicate instances and declined in
   ];
   const output = normalize(events, [cal, { ...cal, id: "other" }], colors, viewRange("week", start)).get(start);
   assert.deepEqual(output.map(event => event.title).sort(), ["Base", "Updated"]);
+});
+
+test("one event entered twice shows once and lists its copies", () => {
+  const at = (summary, from, to, more) => ({ ...timed(summary, summary, `2026-03-18T${from}:00-04:00`, `2026-03-18T${to}:00-04:00`), ...more });
+  const days = (summary, from, to, more) => ({ ...allDay(summary, summary, from, to), ...more });
+  const shown = (...events) => [...new Map([...normalize(events, [cal], null, { start: "2026-03-10", end: "2026-03-24" }).values()].flat().map(event => [event.id, event])).values()];
+  const pairs = {
+    "a shared telling word": [at("Maple's Birthday Party!", "13:00", "14:00"), at("Maple Bday party", "13:00", "13:50")],
+    "a shared place": [at("Checkup at noon", "12:00", "13:00", { location: "12 Example St, Springfield" }), at("Dr. Sample", "12:00", "12:30", { location: "Example Clinic, 12 Example St, Springfield, MA" })],
+    "title times": [at("7pm Lantern reading", "08:00", "09:00"), at("Lantern", "19:00", "19:30")],
+    "a flight number": [at("✈ OSL\u200b→\u200bORD • ZZ\u00a01234", "10:20", "18:40"), at("Flight to Chicago (ZZ 1234)", "10:00", "18:10"), at("Flight to Chicago (YY 567)", "10:10", "18:00")],
+    "a flight number with zeros": [at("✈ DEN→ORD • XX 78", "15:10", "19:00"), at("DEN - ORD Sample Air Flight 0078", "15:20", "16:20")],
+    "a table": [at("Dinner at Fig & Fennel's", "19:00", "21:00"), at("Reservation at Fig & Fennel’s - Springfield", "19:30", "20:30")],
+    "a hotel in the trip's city": [days("Springfield, IL", "2026-03-12", "2026-03-16"), days("Stay at Grand Hotel Springfield", "2026-03-12", "2026-03-16")],
+    "a trip's name": [days("Fjords 2026", "2026-03-12", "2026-03-20"), timed("Fjords", "Fjords", "2026-03-13T12:00:00-04:00", "2026-03-18T12:00:00-04:00")],
+    "a stay": [days("Stay at Hillside House", "2026-03-16", "2026-03-18", { location: "1 Example Street" }), days("Stay at Springfield", "2026-03-16", "2026-03-18")],
+  };
+  for (const [reason, events] of Object.entries(pairs)) for (const order of [events, [...events].reverse()]) {
+    const list = shown(...order);
+    assert.deepEqual(list.map(({ sourceId }) => sourceId), [events[0].id], reason);
+    assert.deepEqual(list[0].copies.map(({ sourceId }) => sourceId).sort(), events.slice(1).map(({ id }) => id).sort(), reason);
+  }
+  const different = {
+    "different title times": [at("12pm Lantern trio", "08:00", "09:00"), at("5-10 Lantern crew", "08:00", "09:00")],
+    "only dull words": [days("Harbor chamber music festival", "2026-03-12", "2026-03-14"), days("Valley Music", "2026-03-12", "2026-03-15")],
+    "one name among many": [at("Robin | Morgan weekly budget check", "11:30", "12:30"), at("Robin Example and Jackie Sample product talk", "11:30", "12:00")],
+    "birthdays in 1 family": [days("Lara Example Birthday (2007)", "2026-03-12", "2026-03-13"), days("Lena Example Birthday (2010)", "2026-03-12", "2026-03-13")],
+    "an online room": [at("Budget", "10:00", "11:00", { location: "https://zoom.us/j/1" }), at("Hiring", "10:00", "11:00", { location: "https://zoom.us/j/1" })],
+    "different times": [at("Lantern run", "09:00", "10:00"), at("Lantern supper", "19:00", "20:00")],
+    "different flights": [at("Flight to Denver (ZZ 123)", "09:00", "12:00"), at("✈ ORD→DEN • ZZ 1234", "11:00", "15:00")],
+  };
+  for (const [reason, events] of Object.entries(different)) assert.equal(shown(...events).length, 2, reason);
+  assert.equal(shown(pairs["a table"][1], { ...pairs["a table"][0], status: "cancelled" })[0].sourceId, pairs["a table"][1].id);
+});
+
+test("compact titles lose only empty opening words", () => {
+  assert.deepEqual(["The Lantern Room", "Stay at The Harbor Inn", "Reservation at Cafe", "~~The Show~~", "Theory class", "The", "Dinner at The Mill"].map(shortTitle),
+    ["Lantern Room", "Harbor Inn", "Cafe", "~~Show~~", "Theory class", "The", "Dinner at The Mill"]);
+});
+
+test("year range covers whole weeks and its summary merges, trims and hides spans", () => {
+  const range = viewRange("year", "2026-08-12");
+  assert.deepEqual(range, { start: "2025-12-29", end: "2027-01-04" });
+  const summary = today => {
+    const { spans, colors } = yearSummary(normalize([
+      allDay("trip", "Coast 2026", "2026-06-06", "2026-06-15"), allDay("again", "coast", "2026-06-07", "2026-06-11"),
+      allDay("hotel", "Stay at Harbor Inn", "2026-06-02", "2026-06-07"), allDay("covered", "Stay at Beach House", "2026-06-07", "2026-06-09"),
+      allDay("off", "CANCELLED: Lake weekend", "2026-09-05", "2026-09-07"), allDay("chore", "Cancel the newspaper", "2026-09-05", "2026-09-07"),
+      timed("struck", "~~Supper~~", "2026-09-10T19:00:00-04:00", "2026-09-10T21:00:00-04:00"),
+      timed("late", "Session", "2026-03-01T22:00:00-05:00", "2026-03-02T01:00:00-05:00"),
+      timed("two", "Two days", "2026-03-10T12:00:00-04:00", "2026-03-12T12:00:00-04:00"),
+    ], [cal], null, range), today);
+    return { spans: spans.map(({ title, from, to }) => [title, from, to]), supper: colors.get("2026-09-10"), late: colors.get("2026-03-01") };
+  };
+  const before = summary("2026-09-01"), after = summary("2026-12-01");
+  assert.deepEqual(before.spans, [
+    ["Two days", "2026-03-10", "2026-03-13"], ["Stay at Harbor Inn", "2026-06-02", "2026-06-06"],
+    ["Coast 2026", "2026-06-06", "2026-06-15"], ["Cancel the newspaper", "2026-09-05", "2026-09-07"],
+  ]);
+  assert.deepEqual([before.supper, before.late], [[], ["#abcdef"]]);
+  assert.ok(after.spans.some(([title]) => title === "CANCELLED: Lake weekend"));
+  assert.deepEqual(after.supper, ["#abcdef"]);
 });

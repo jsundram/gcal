@@ -1,4 +1,4 @@
-import { addDays, localDate, weekStart } from "./calendar-model.js";
+import { addDays, keysBetween, localDate, weekStart } from "./calendar-model.js";
 
 const demoTitles = [
   ["Read through the chamber music program for the upcoming recital", "Field notes review", "Neighborhood supper"],
@@ -10,12 +10,27 @@ const demoTitles = [
   ["Brunch", "Quartet reading", "Film society screening"],
 ];
 
+// Thins the repeated sample week and adds trips.
+function demoYear(events, range) {
+  const year = addDays(range.start, 7).slice(0, 4);
+  const trips = [
+    ["02-13", "02-17", "Ski cabin", "personal"], ["03-26", "04-07", "Lisbon", "personal"],
+    ["06-21", "06-28", "Quartet workshop", "music"], ["07-30", "08-10", "Coast drive", "personal"],
+    ["10-09", "10-12", "Regional chamber music festival", "music"], ["10-10", "10-13", "Visitors staying in the spare room", "plans"],
+    ["11-25", "12-02", "Family visit", "plans"], ["12-12", "12-14", "Cancelled: Lake weekend", "plans"],
+  ].map(([start, end, summary, calendarId]) => ({
+    id: "trip/" + start, calendarId, summary, start: { date: `${year}-${start}` }, end: { date: `${year}-${end}` },
+  }));
+  return [...events.filter(({ end }, index) => !end.date && index * 7 % 10 < 4), ...trips];
+}
+
 export function demoData(selected, fixture = "typical", range = null) {
   if (range) {
     const { calendars, events } = demoData(addDays(range.start, -7), fixture);
     for (let day = range.start; day < range.end; day = addDays(day, 7)) {
       events.push(...demoData(day, fixture).events);
     }
+    if (keysBetween(range.start, range.end).length > 300) return { calendars, events: demoYear(events, range) };
     return { calendars, events };
   }
   const start = weekStart(selected);

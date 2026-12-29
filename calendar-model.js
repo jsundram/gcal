@@ -33,6 +33,10 @@ export function weekStart(key) {
 }
 
 export function viewRange(mode, key) {
+  if (mode === "year") {
+    const year = key.slice(0, 4);
+    return { start: weekStart(year + "-01-01"), end: addDays(weekStart(year + "-12-31"), 7) };
+  }
   if (mode === "month") {
     const first = key.slice(0, 8) + "01";
     const next = addMonths(first, 1);
@@ -120,6 +124,95 @@ export function eventColor(event, calendar, colors) {
   ].find(hex) || "#647786";
 }
 
+const lasting = event => event.allDay
+  ? event.end?.date > addDays(event.first, 1)
+  : Date.parse(event.displayEnd) - Date.parse(event.displayStart) >= dayMinutes * 60000;
+const nextDay = event => !lasting(event) ? addDays(event.first, 1)
+  : event.allDay ? event.end.date : addDays(dateKey(new Date(Date.parse(event.displayEnd) - 1)), 1);
+const cancelled = title => /^~~[\s\S]+~~$|^\W*(?:cancell?ed|not going)\b/i.test(title);
+const booking = /^Stay at /;
+
+// What the year shows: titled spans for events that last, and the other events' colors by day.
+export function yearSummary(groups, today) {
+  const events = new Map([...groups.values()].flat().map(event => [event.id, event]));
+  const shown = [...events.values()]
+    .map(event => ({ event, title: event.title, from: event.first, to: nextDay(event) }))
+    .filter(({ title, to }) => to <= today || !cancelled(title));
+  const long = shown.filter(({ event }) => lasting(event));
+  const spans = long.filter(({ title }) => !booking.test(title));
+  // Gmail adds a booking beside the trip it belongs to, so a booking takes only the days nothing else explains.
+  for (const stay of long.filter(({ title }) => booking.test(title))) {
+    const runs = [];
+    for (const day of keysBetween(stay.from, stay.to)) {
+      if (spans.some(({ from, to }) => day >= from && day < to)) continue;
+      if (runs.at(-1)?.to === day) runs.at(-1).to = addDays(day, 1);
+      else runs.push({ ...stay, title: "", from: day, to: addDays(day, 1) });
+    }
+    const length = run => keysBetween(run.from, run.to).length;
+    const main = runs.reduce((best, run) => best && length(best) >= length(run) ? best : run, null);
+    if (main) main.title = stay.title;
+    spans.push(...runs);
+  }
+  const brief = new Set(shown.filter(({ event }) => !lasting(event)).map(({ event }) => event.id));
+  const colors = new Map([...groups].map(([day, list]) =>
+    [day, [...new Set(list.filter(({ id }) => brief.has(id)).map(({ color }) => color))]]));
+  return { spans: spans.sort((a, b) => a.from.localeCompare(b.from) || b.to.localeCompare(a.to)), colors };
+}
+
+// <duplicates> widget/widget.js carries this block word for word.
+// Words that many unrelated events share, so they say nothing about which event this is.
+const DULL = new Set(("the and for with from our stay reservation flight train trip breakfast brunch lunch dinner supper coffee drinks call meeting meet chat "
+  + "visit visiting appointment birthday bday party concert rehearsal lesson session festival music chamber quartet quartets weekend weekly min minutes pick pickup drop").split(" "));
+const nameKey = title => title.toLowerCase().replace(/\s*\b20\d\d\W*$/, "").replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const telling = title => new Set((title.replace(/['’]s\b/gi, "").toLowerCase().match(/\p{L}{3,}/gu) || []).filter(word => !DULL.has(word)));
+const onlinePlace = /https?:|zoom|google meet|teams/i, personal = /birthday|anniversary|\(\d{4}\)\s*$/i;
+const within = (a, b) => ` ${b} `.includes(` ${a} `) || ` ${a} `.includes(` ${b} `);
+
+function samePlace(a, b) {
+  if (!a || !b || onlinePlace.test(a + b)) return false;
+  const [x, y] = [a, b].map(nameKey);
+  return x === y || x.includes(" ") && y.includes(" ") && within(x, y);
+}
+
+// Each item has a title, start and end in ms, and maybe allDay, place and label. Starts are the ones shown, so a title's time counts.
+function isDuplicate(a, b) {
+  if (a.start !== b.start && !(a.start < b.end && b.start < a.end)) return false;
+  if (a.allDay && b.allDay && (personal.test(a.title) || personal.test(b.title))) return false;
+  const [x, y] = [a, b].map(item => telling(item.title));
+  const shared = [...x].filter(word => y.has(word)).length, smaller = Math.min(x.size, y.size);
+  if (a.start === b.start && !a.allDay === !b.allDay) {
+    if (samePlace(a.place, b.place) || shared && 2 * shared >= smaller) return true;
+    if (a.end === b.end && [a, b].every(({ title }) => title.startsWith("Stay at "))) return true;
+  }
+  const [name, other] = [a, b].map(({ title }) => nameKey(title.replace(/^Reservation at (.+?)( - [^-]+)?$/, "$1")));
+  if (name && name === other && [a, b].every(({ start, end }) => end - start > 90000000)) return true;
+  if ([a, b].some(({ title }) => title.startsWith("Reservation at ")) && Math.min(name.length, other.length) > 3 && within(name, other)) return true;
+  if ([a, b].every(({ title }) => /✈|\bflight\b/i.test(title))) {
+    const [flights, others] = [a, b].map(({ title }) => (title.match(/\d{2,4}/g) || []).map(Number));
+    const [city, otherCity] = [a, b].map(({ title }) => /^Flight to (.+) \(/.exec(title)?.[1]);
+    if (flights.some(number => others.includes(number)) || city && city === otherCity) return true;
+  }
+  return !a.allDay && !b.allDay && Math.abs(a.start - b.start) <= 900000 && shared > 1 && shared === smaller;
+}
+
+// Maps each repeated item to the one that stands for it: the owner's before Gmail's, then a labeled, longer or placed one.
+function findDuplicates(items) {
+  const automatic = ({ title }) => /^(?:(?:Flight|Train) to|(?:Reservation|Stay) at) /.test(title);
+  const ranks = [item => !automatic(item), item => Boolean(item.label), item => item.end - item.start, item => Boolean(item.place), item => item.title.length];
+  const ranked = [...items].sort((a, b) => ranks.reduce((order, rank) => order || rank(b) - rank(a), 0));
+  const stands = new Map();
+  for (const [index, item] of ranked.entries()) {
+    const twin = ranked.slice(0, index).find(earlier => isDuplicate(item, earlier));
+    if (twin) stands.set(item, stands.get(twin) || twin);
+  }
+  return stands;
+}
+
+// Compact views drop opening words that carry nothing. Details keep the whole title.
+const shortTitle = title => title.replace(/^(~~)?(?:(?:stay|reservation) at )?(?:the )?(?=\S)/i, "$1");
+// </duplicates>
+export { findDuplicates, shortTitle };
+
 export function normalize(events, calendars, colors, range) {
   const byId = new Map(calendars.map(calendar => [calendar.id, calendar]));
   const groups = new Map(keysBetween(range.start, range.end).map(day => [day, []]));
@@ -127,6 +220,7 @@ export function normalize(events, calendars, colors, range) {
   for (const event of events) {
     if (event.id && byId.has(event.calendarId)) distinct.set(JSON.stringify([event.calendarId, event.id]), event);
   }
+  const items = [];
   for (const [id, event] of distinct) {
     const attending = event.attendees?.find(person => person.self);
     if (event.status === "cancelled" || attending?.responseStatus === "declined") continue;
@@ -171,11 +265,21 @@ export function normalize(events, calendars, colors, range) {
       color: eventColor(event, calendar, colors), calendar: calendar.summaryOverride || calendar.summary || "Calendar",
       location: event.location, description: event.description, link: event.htmlLink,
     };
+    items.push({
+      base, first, until, title: title.replaceAll("~~", ""), allDay, place: event.location, label: event.eventLabelId,
+      start: +(allDay ? localDate(first) : shownStart), end: +(allDay ? localDate(until) : shownEnd || shownStart),
+    });
+  }
+  const duplicates = findDuplicates(items);
+  for (const [{ base }, { base: shown }] of duplicates) (shown.copies ||= []).push(base);
+  for (const item of items) {
+    if (duplicates.has(item)) continue;
+    const { base, first, until } = item;
     const start = first < range.start ? range.start : first;
     const end = until > range.end ? range.end : until;
     for (const day of keysBetween(start, end)) {
       const continuation = day !== first;
-      groups.get(day).push({ ...base, continuation, band: base.allDay ? -1 : continuation ? 0 : bandOf(minutes) });
+      groups.get(day).push({ ...base, continuation, band: base.allDay ? -1 : continuation ? 0 : bandOf(base.minutes) });
     }
   }
   for (const group of groups.values()) {

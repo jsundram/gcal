@@ -2,9 +2,12 @@
 
 ## Product
 
-- This is a small, phone-first calendar PWA. Keep the week compact and preserve Day, Week, and Month navigation. Outlook handles general event edits. gcal's only Google Calendar write is recoloring an existing event on an owned calendar after optional Google consent.
+- This is a small, phone-first calendar PWA. Keep the week compact and preserve Day, Week, Month, and Year navigation. Outlook handles general event edits. gcal's only Google Calendar write is recoloring an existing event on an owned calendar after optional Google consent.
 - Show saved named labels such as Music and Social as one-tap choices. Show unnamed colors from the calendar's palette as swatches under **Other colors**. Google stores custom colors as event labels. Use the label's color first, then the legacy event color, then the calendar color.
 - A recognizable time at the start of the title wins for display and placement, even when it disagrees with Google. A title range supplies both times. A title with only a start time preserves the recorded duration of a timed event. Keep original Google times in event details and leave ambiguous numbers alone. This display rule never writes times back to Google.
+- Year shows a row per week. An event that lasts 2 days or more is a bar with its title. Any other day is a ring split among its events' exact colors, or blank. Cancelled events disappear while they are still ahead. A hotel booking fills only the days no other bar covers.
+- An event entered twice shows once in every view and in the widget, and its details list the copies. Entries are duplicates when they start at the same shown time and share a place or a telling part of the title, or when a flight number, table, stay or trip name matches. `findDuplicates` in `calendar-model.js` holds the rule. Birthdays, online rooms and common words never count.
+- Compact views drop an opening "The", "Stay at" or "Reservation at". Day, details and accessible names keep the whole title.
 
 ## Design
 
@@ -16,7 +19,7 @@
 ## Code and verification
 
 - Start with the issue and the relevant files. `calendar-model.js` handles time and color rules, `calendar-view.js` handles presentation, and `app.js` handles interactions and refresh. `server/google.js` integrates with Google and `server/server.js` handles authorization and API routes.
-- `widget/widget.js` copies the title-time and birthday rules because its runtime has no imports. Change both together; `tests/widget.test.js` compares the time rules. It shows every event on a flat band of its label's exact color that runs to the widget's edges, while words and taps keep clear of the corners. The day's events form 1 shape, round only where they begin and end. Do not blend, dim or fade that color. Do not single events out by size or fill. It ships as a Claude widget artifact, separately from Pages.
+- `widget/widget.js` copies the title-time, birthday and duplicate rules because its runtime has no imports. Change both together; `tests/widget.test.js` compares the time rules. It shows every event on a flat band of its label's exact color that runs to the widget's edges, while words and taps keep clear of the corners. The day's events form 1 shape, round only where they begin and end. Do not blend, dim or fade that color. Do not single events out by size or fill. It ships as a Claude widget artifact, separately from Pages.
 - Run `npm test`. For UI changes, see the browser test command in `README.md`. Use synthetic data for screenshots and test edits.
 - Bump the matching cache version in `app.js` and `sw.js` when changing files cached by the PWA. GitHub Pages publishes frontend changes automatically after a push to `main`. Verify the workflow and served version when deploying.
 

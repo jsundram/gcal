@@ -1,6 +1,6 @@
 # gcal
 
-A Google Calendar PWA for iPhone with optional event recoloring. The week is a full-width matrix with seven day rows and AM, PM, and EVE columns. Tap an event for its complete details, or use D / W / M to change views.
+A Google Calendar PWA for iPhone with optional event recoloring. The week is a full-width matrix with seven day rows and AM, PM, and EVE columns. Tap an event for its complete details, or use D / W / M / Y to change views.
 
 **[Open gcal](https://jsundram.github.io/gcal/)** · **[Visual reference](docs/visual-reference.md)** · **[Privacy policy](https://jsundram.github.io/gcal/privacy.html)**
 
@@ -63,7 +63,7 @@ GCAL_PLAYWRIGHT=/tmp/gcal-browser/node_modules/playwright-core/index.mjs \
   GCAL_SCREENSHOTS=/tmp/gcal-screenshots node tests/browser.mjs
 ```
 
-The browser suite uses local Chrome on macOS. Set `GCAL_CHROME` to another Chrome or Chromium executable. It checks all six viewport sizes, theme variants, width and wrapping, D / W / M, event details, offline launch, deletion replacement, and logout cleanup. For local fixture URLs use `?demo=typical`, `?demo=empty`, or `?demo=busy`. OAuth integration tests use fabricated identities and a mocked Google API. The live OAuth flow and Home Screen install need a check on the owner’s iPhone.
+The browser suite uses local Chrome on macOS. Set `GCAL_CHROME` to another Chrome or Chromium executable. It checks all six viewport sizes, theme variants, width and wrapping, D / W / M / Y, event details, offline launch, deletion replacement, and logout cleanup. For local fixture URLs use `?demo=typical`, `?demo=empty`, or `?demo=busy`. OAuth integration tests use fabricated identities and a mocked Google API. The live OAuth flow and Home Screen install need a check on the owner’s iPhone.
 
 ## Design and architecture
 
