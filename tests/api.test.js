@@ -238,6 +238,18 @@ test("paired sessions require state, verified consent and the device secret; dis
   await pair(token3);
   assert.equal((await call("/auth/disconnect", { token: token3, body: {} })).status, 200);
   assert.equal(revoked, true);
-  assert.equal(await status("/api/session", { headers: tailnet }), 401);
+  assert.deepEqual(await (await call("/api/session", { headers: tailnet })).json(), { connected: false });
+  assert.deepEqual(await (await call("/api/calendars", { headers: tailnet })).json(), { error: "disconnected" });
+  assert.equal(await status("/auth/login"), 400);
+  async function authorize(query = "") {
+    const { headers } = await call("/auth/login" + query, { headers: tailnet });
+    const callback = "/auth/callback?code=code&state=" + new URL(headers.get("location")).searchParams.get("state");
+    assert.equal(await status(callback, { headers: { Cookie: headers.get("set-cookie").split(";")[0] } }), 200);
+  }
+  await authorize();
+  assert.deepEqual(await (await call("/api/session", { headers: tailnet })).json(), { connected: true });
+  assert.deepEqual(await (await call(palette, { headers: tailnet })).json(), { labels: [label], canRecolor: false });
+  await authorize("?recolor=1");
+  assert.deepEqual(await (await call(palette, { headers: tailnet })).json(), { labels: [label], canRecolor: true });
   assert.equal((await call("/api/session", { token: token3 })).status, 401);
 });

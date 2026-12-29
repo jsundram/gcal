@@ -155,11 +155,15 @@ try {
     "#c63527", "#b93280", "#8567af", "#6b7bc3", "#9ca8b6", "#c5cad1",
   ];
   const labels = [music, coral, violet, ...palette.map(color => ({ id: color, backgroundColor: color }))];
+  let refusal = "disconnected", canRecolor = false;
   await live.route("https://mini.tail8b0808.ts.net:9443/**", route => {
     const path = new URL(route.request().url()).pathname;
     const headers = { "Access-Control-Allow-Origin": "http://127.0.0.1:" + port };
+    assert.equal(route.request().headers().authorization, undefined);
+    if (path === "/api/session") return route.fulfill({ json: { connected: !refusal }, headers });
+    if (refusal) return route.fulfill({ status: 401, json: { error: refusal }, headers });
     if (path === "/api/calendars") return route.fulfill({ json: { calendars: [calendar], colors }, headers });
-    if (path === "/api/event-labels") return route.fulfill({ json: { labels, canRecolor: true }, headers });
+    if (path === "/api/event-labels") return route.fulfill({ json: { labels, canRecolor }, headers });
     if (path === "/api/event-color") {
       const next = [music, coral][revision];
       assert.deepEqual(route.request().postDataJSON(), { calendarId: "mock", eventId: "example", etag: `"${revision}"`, labelId: next.id });
@@ -175,16 +179,27 @@ try {
       id: "override", calendarId: "mock", colorId: "1", labelColor: "#b9a5ef", summary: "11am–1:45pm Music session",
       start: { dateTime: "2026-11-30T13:00:00-05:00" }, end: { dateTime: "2026-11-30T14:00:00-05:00" },
     }] }, headers });
-    if (path === "/auth/logout") return route.fulfill({ json: { connected: false }, headers });
     return route.abort();
   });
-  await live.addInitScript(() => {
-    if (!sessionStorage.getItem("seeded")) {
-      localStorage.setItem("gcal-session", JSON.stringify("a".repeat(64)));
-      sessionStorage.setItem("seeded", "yes");
-    }
-  });
+  const foreground = () => testPage.evaluate(() => { document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); });
   await testPage.goto(root);
+  await testPage.getByText("Sample calendar", { exact: true }).waitFor();
+  await testPage.locator("#connect").click();
+  await testPage.locator("#pair").click();
+  if (await testPage.locator("#continue").isVisible()) await testPage.locator("#continue").click();
+  const authorize = testPage.getByRole("link", { name: "Authorize in browser" });
+  await authorize.waitFor();
+  assert.equal(await authorize.getAttribute("href"), "https://mini.tail8b0808.ts.net:9443/auth/login");
+  assert.equal(await testPage.locator(".event").count(), 0);
+  await testPage.getByRole("button", { name: "Close settings" }).click();
+  refusal = "";
+  await foreground();
+  await testPage.waitForSelector(".event");
+  await testPage.evaluate(() => {
+    localStorage.removeItem("gcal-connected");
+    localStorage.setItem("gcal-session", JSON.stringify("a".repeat(64)));
+  });
+  await testPage.reload();
   await testPage.waitForSelector(".event");
   for (const colorScheme of ["light", "dark"]) {
     await testPage.emulateMedia({ colorScheme });
@@ -209,6 +224,11 @@ try {
   await testPage.locator(".event").first().click();
   assert.equal(await testPage.locator(".description").textContent(), "<img src=z onerror=alert(1)>");
   assert.equal(await testPage.locator(".description img").count(), 0);
+  const enableLink = testPage.getByRole("link", { name: "Enable recoloring" });
+  assert.equal(await enableLink.getAttribute("href"), "https://mini.tail8b0808.ts.net:9443/auth/login?recolor=1");
+  await enableLink.evaluate(link => { link.addEventListener("click", event => event.preventDefault()); link.click(); });
+  canRecolor = true;
+  await foreground();
   await testPage.getByRole("button", { name: "Music", exact: true }).click();
   await testPage.getByText("Color saved.", { exact: true }).waitFor();
   assert.equal(await testPage.getByRole("button", { name: "Music", exact: true }).getAttribute("aria-pressed"), "true");
@@ -257,7 +277,7 @@ try {
   assert.equal(cached.events.length, 0);
   await testPage.getByRole("button", { name: "Settings" }).click();
   await testPage.getByRole("button", { name: "Log out" }).click();
-  await testPage.waitForFunction(() => !localStorage.getItem("gcal-session"));
+  await testPage.waitForFunction(() => localStorage.getItem("gcal-connected") === "false" && !localStorage.getItem("gcal-session"));
   const remaining = await testPage.evaluate(async () => (await (await import("./calendar-cache.js")).read(["2026-11-30", "info"])));
   assert.ok(remaining.every(item => item === undefined));
   console.log("Calendar colors and event overrides in both themes, offline launch, replacement of deleted data, safe event text, and logout cache clearing passed.");

@@ -1,12 +1,12 @@
 import { addDays, addMonths, dateKey, localDate, viewRange, keysBetween, normalize, eventColor } from "./calendar-model.js";
-import { apiOrigin, request, createPair } from "./calendar-api.js";
+import { apiOrigin, request } from "./calendar-api.js";
 import * as cache from "./calendar-cache.js";
 import { demoData } from "./demo.js";
 import { fitCalendar, heading, renderCalendar, showDetails, labelPanel } from "./calendar-view.js";
 import { startShell } from "./pwa.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v9";
+const APP_V = "gcal-v10";
 const REFRESH_MS = 5 * 60 * 1000;
 const $ = id => document.getElementById(id);
 const scroll = $("scroll");
@@ -14,8 +14,8 @@ const settings = $("settings");
 const app = $("app");
 const fixture = new URLSearchParams(location.search).get("demo");
 const isDemoLink = ["typical", "empty", "busy"].includes(fixture);
-const sessionKey = "gcal-session";
-const pairKey = "gcal-pair";
+const connectedKey = "gcal-connected";
+const sessionKey = "gcal-session"; // the login token of v9 and earlier: marks a device as connected
 const preferencesKey = "gcal-calendars";
 
 function get(key, fallback = null) {
@@ -26,8 +26,8 @@ function set(key, value) {
   else localStorage.setItem(key, JSON.stringify(value));
 }
 
-let session = isDemoLink ? null : get(sessionKey);
-let pairing = isDemoLink ? null : get(pairKey);
+let connected = !isDemoLink && (get(connectedKey) ?? Boolean(get(sessionKey)));
+if (connected) set(connectedKey, true);
 let preferences = get(preferencesKey, {});
 let selected = dateKey();
 let preferredDay = localDate(selected).getDate();
@@ -41,9 +41,8 @@ let issue = "";
 let connectionNote = "";
 let generation = 0;
 let activeRefresh;
-let checkingPair = false;
-let endingSession = false;
-let recolorAfterPair;
+let disconnecting = false;
+let recoloring;
 let currentZone = zone();
 
 function zone() {
@@ -60,14 +59,17 @@ function activeIds(items) {
 function validDays() {
   return mode === "day" ? [selected] : keysBetween(range.start, range.end);
 }
+function needsGoogle() {
+  return connected && ["reconnect", "disconnected"].includes(issue);
+}
 function renderStatus() {
   const keys = validDays();
   const saved = keys.map(key => coverage.get(key) || 0);
   const complete = saved.every(Boolean);
   const partial = saved.some(Boolean) && !complete;
   let status = "";
-  if (!session) status = pairing ? "Waiting for Google authorization" : issue === "unauthorized" ? "Session expired · sample calendar" : "Sample calendar";
-  else if (issue === "reconnect" || issue === "unauthorized") status = "Reconnect Google";
+  if (!connected) status = issue === "unauthorized" ? "Not recognized · sample calendar" : "Sample calendar";
+  else if (needsGoogle()) status = "Reconnect Google";
   else if (!navigator.onLine || issue) {
     const timestamps = saved.filter(Boolean);
     const age = timestamps.length ? Math.max(0, Math.floor((Date.now() - Math.min(...timestamps)) / 60000)) : null;
@@ -77,13 +79,13 @@ function renderStatus() {
     else status += " · calendar data unavailable";
   } else if (!complete) status = partial ? "Loading missing dates…" : "Loading calendar…";
   $("status").textContent = status;
-  $("connect").hidden = isDemoLink || Boolean(session && !["reconnect", "unauthorized"].includes(issue));
+  $("connect").hidden = isDemoLink || (connected && !needsGoogle());
 }
 
 function paint() {
   const focused = document.activeElement;
   const y = scroll.scrollTop;
-  const preview = !session;
+  const preview = !connected;
   const source = preview ? demoData(selected, fixture || "typical", mode === "month" ? range : null) : null;
   const shown = preview ? normalize(source.events, source.calendars, null, range) : groups;
   const title = heading(mode, selected, range);
@@ -108,34 +110,30 @@ function paint() {
 
 async function openEvent(event) {
   const dialog = $("details");
-  const token = session;
   const owned = calendars.some(calendar => calendar.id === event.calendarId && calendar.accessRole === "owner");
-  if (!token || !owned || !event.colorEditable) { showDetails(dialog, event, null, openEvent); return; }
+  if (!connected || !owned || !event.colorEditable) { showDetails(dialog, event, null, openEvent); return; }
 
   const { panel, choices, status, show } = labelPanel(event);
   showDetails(dialog, event, panel, openEvent);
   if (!navigator.onLine) { status.textContent = "Go online to change the color."; return; }
   status.textContent = "Loading color labels…";
-  const current = () => dialog.open && panel.isConnected && session === token;
+  const current = () => dialog.open && panel.isConnected;
   const query = new URLSearchParams({ calendarId: event.calendarId });
 
   function enable() {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "label-choice";
-    button.textContent = "Enable recoloring";
-    button.onclick = () => {
-      recolorAfterPair = event.id;
-      dialog.close();
-      openSettings();
-      beginPair(true);
-    };
-    choices.replaceChildren(button);
-    status.textContent = "Google will ask once for permission to change event colors.";
+    const link = document.createElement("a");
+    link.className = "label-choice";
+    link.textContent = "Enable recoloring ↗";
+    link.href = apiOrigin + "/auth/login?recolor=1";
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.onclick = () => { recoloring = event; };
+    choices.replaceChildren(link);
+    status.textContent = "Google will ask once for permission to change event colors. Return here afterward.";
   }
 
   try {
-    const { labels, canRecolor } = await request("/api/event-labels?" + query, { token });
+    const { labels, canRecolor } = await request("/api/event-labels?" + query);
     if (!current()) return;
     if (!labels.length) { status.textContent = "This calendar has no saved color labels."; return; }
     if (!canRecolor) { enable(); return; }
@@ -149,9 +147,9 @@ async function openEvent(event) {
       status.textContent = "Saving color…";
       try {
         const saved = await request("/api/event-color", {
-          token, data: { calendarId: event.calendarId, eventId: event.sourceId, etag: version, labelId: label.id },
+          data: { calendarId: event.calendarId, eventId: event.sourceId, etag: version, labelId: label.id },
         });
-        if (session !== token) return;
+        if (!connected) return;
         ++generation;
         const changes = { color: saved.color, etag: saved.etag, labelId: saved.labelId };
         const stored = cache.updateEvent(event.id, changes).catch(() => {});
@@ -187,7 +185,7 @@ async function openEvent(event) {
 function renderSettings() {
   if (!settings.open) return;
   $("appearance").value = Theme.get();
-  $("calendar-settings").hidden = !session || !calendars.length;
+  $("calendar-settings").hidden = !connected || !calendars.length;
   const options = $("calendar-options");
   const focused = document.activeElement?.dataset.calendar;
   options.replaceChildren(...calendars.map(calendar => {
@@ -207,19 +205,14 @@ function renderSettings() {
     return label;
   }));
   if (focused) [...options.querySelectorAll("input")].find(input => input.dataset.calendar === focused)?.focus();
-  $("connection-state").textContent = connectionNote || (pairing ? "Authorize in your browser, then return here."
-    : ["reconnect", "unauthorized"].includes(issue) ? "Google needs to be reconnected."
-    : session && issue ? "Calendar API unavailable. Check Tailscale."
-    : session ? "Connected" : "Tailscale must be connected to use your calendar.");
+  $("connection-state").textContent = connectionNote || (needsGoogle() ? "Authorize Google in your browser, then return here."
+    : !connected ? "Tailscale must be connected to use your calendar."
+    : issue ? "Calendar API unavailable. Check Tailscale." : "Connected");
   $("last-refresh").textContent = lastRefresh ? "Last refreshed " + new Date(lastRefresh).toLocaleString() : "";
-  $("pair").hidden = Boolean(pairing) || Boolean(session && !["reconnect", "unauthorized"].includes(issue));
-  $("pair").textContent = session ? "Reconnect Google" : "Connect Google";
-  $("authorize").hidden = !pairing;
-  if (pairing) $("authorize").href = apiOrigin + "/auth/login?" + new URLSearchParams({ pair: pairing.id });
-  else $("authorize").removeAttribute("href");
-  $("logout").hidden = !session || endingSession;
-  $("disconnect").hidden = !session || endingSession;
-  $("continue").hidden = !pairing;
+  $("pair").hidden = connected;
+  $("authorize").hidden = !needsGoogle();
+  $("logout").hidden = $("disconnect").hidden = !connected || disconnecting;
+  $("continue").hidden = true;
 }
 
 function readDays(rows, ids, timeZone) {
@@ -239,7 +232,7 @@ async function loadView(force = false) {
   range = viewRange(mode, selected);
   groups = new Map();
   coverage = new Map();
-  if (!session) { paint(); renderSettings(); return; }
+  if (!connected) { paint(); renderSettings(); return; }
   const keys = keysBetween(range.start, range.end);
   try {
     const [info, ...rows] = await cache.read(["info", ...keys]);
@@ -258,7 +251,7 @@ async function loadView(force = false) {
   if (force || Date.now() - oldest >= REFRESH_MS) await refresh();
 }
 
-async function fetchRange(bounds, items, colors, token, timeZone, valid, foreground = false) {
+async function fetchRange(bounds, items, colors, timeZone, valid, foreground = false) {
   const enabledItems = items.filter(enabled);
   const ids = activeIds(items);
   let events = [];
@@ -266,7 +259,7 @@ async function fetchRange(bounds, items, colors, token, timeZone, valid, foregro
     const query = new URLSearchParams({
       start: localDate(bounds.start).toISOString(), end: localDate(bounds.end).toISOString(), ids: JSON.stringify(ids),
     });
-    ({ events } = await request("/api/events?" + query, { token }));
+    ({ events } = await request("/api/events?" + query));
   }
   if (!valid()) return;
   const snapshot = normalize(events, enabledItems, colors, bounds);
@@ -277,15 +270,15 @@ async function fetchRange(bounds, items, colors, token, timeZone, valid, foregro
 }
 
 async function refresh() {
-  if (!session || !navigator.onLine || endingSession) { renderStatus(); return; }
+  if (!connected || !navigator.onLine || disconnecting) { renderStatus(); return; }
   if (activeRefresh?.generation === generation) return activeRefresh.promise;
-  const run = generation, token = session, bounds = range, timeZone = currentZone;
-  const valid = () => run === generation && session === token && (!isDemoLink && get(sessionKey) === token);
+  const run = generation, bounds = range, timeZone = currentZone;
+  const valid = () => run === generation && get(connectedKey);
   const promise = (async () => {
     try {
-      const { calendars: items, colors } = await request("/api/calendars", { token });
+      const { calendars: items, colors } = await request("/api/calendars");
       if (!valid()) return;
-      const result = await fetchRange(bounds, items, colors, token, timeZone, valid, true);
+      const result = await fetchRange(bounds, items, colors, timeZone, valid, true);
       if (!result || !valid()) return;
       const changed = JSON.stringify([...groups]) !== JSON.stringify([...result.snapshot]);
       calendars = items;
@@ -303,16 +296,15 @@ async function refresh() {
           const records = await cache.read(keysBetween(nearby.start, nearby.end)).catch(() => []);
           if (!valid()) break;
           if (records.length && records.every(record => record?.zone === timeZone && activeIds(items).every(id => record.ids?.includes(id)) && Date.now() - record.saved < REFRESH_MS)) continue;
-          await fetchRange(nearby, items, colors, token, timeZone, valid).catch(() => {});
+          await fetchRange(nearby, items, colors, timeZone, valid).catch(() => {});
         }
       }
     } catch (error) {
       if (!valid()) return;
       issue = error.message;
-      if (issue === "unauthorized") {
+      if (["unauthorized", "disconnected"].includes(issue)) {
         ++generation;
-        session = null;
-        set(sessionKey, null);
+        if (issue === "unauthorized") set(connectedKey, connected = false);
         calendars = [];
         lastRefresh = 0;
         coverage.clear();
@@ -346,108 +338,67 @@ function openSettings() {
   renderSettings();
 }
 
-async function startPairing() {
-  if (isDemoLink) return;
-  if (window.InstallHint.show()) {
-    connectionNote = "Install gcal first to connect from your Home Screen, or continue here.";
-    settings.append(document.getElementById("install-hint"));
-    $("continue").textContent = "Connect in this browser";
-    renderSettings();
-    $("continue").hidden = false;
-    return;
-  }
-  await beginPair();
-}
-async function beginPair(recolor = false) {
+async function connect() {
+  window.InstallHint.hide();
   $("pair").disabled = true;
-  connectionNote = "Opening Google authorization…";
+  connectionNote = "Connecting…";
   renderSettings();
   try {
-    pairing = { ...await createPair(recolor ? session : undefined, recolor), expires: Date.now() + 10 * 60000 };
-    set(pairKey, pairing);
-    connectionNote = "";
-    $("continue").textContent = "Cancel connection";
+    await request("/api/session");
+    set(connectedKey, connected = true);
+    issue = connectionNote = "";
+    await loadView(true);
   } catch (error) {
-    connectionNote = error.message === "not_configured"
-      ? "Google OAuth credentials still need to be configured on the Mac mini."
-      : "Can’t reach the Calendar API. Check Tailscale and try again.";
+    connectionNote = {
+      unauthorized: "The Mac mini doesn’t recognize this device’s Tailscale login.",
+      not_configured: "Google OAuth credentials still need to be configured on the Mac mini.",
+    }[error.message] || "Can’t reach the Calendar API. Check Tailscale and try again.";
   } finally {
     $("pair").disabled = false;
     renderSettings();
   }
 }
-async function pollPair() {
-  if (!pairing || checkingPair || !navigator.onLine || document.hidden) return;
-  const pending = pairing;
-  checkingPair = true;
-  try {
-    const { approved } = await request("/api/pair/claim", { data: { id: pending.id, secret: pending.secret } });
-    if (pending !== pairing || !approved) return;
-    if (session && session !== pending.secret) request("/auth/logout", { token: session, data: {} }).catch(() => {});
-    session = pending.secret;
-    set(sessionKey, session);
-    set(pairKey, null);
-    pairing = null;
-    issue = "";
-    connectionNote = "";
-    await loadView(true);
-    if (recolorAfterPair) {
-      const event = [...groups.values()].flat().find(item => item.id === recolorAfterPair);
-      recolorAfterPair = undefined;
-      if (event && settings.open) { settings.close(); openEvent(event); }
-    }
-  } catch (error) {
-    if (pending !== pairing) return;
-    if (error.message === "pair_expired" || Date.now() > pending.expires) {
-      set(pairKey, null);
-      pairing = null;
-      recolorAfterPair = undefined;
-      connectionNote = "Authorization expired. Connect again to restart.";
-      renderStatus();
-      renderSettings();
-    }
-  } finally { checkingPair = false; }
-}
 
-async function endSession(disconnect) {
-  const token = session;
-  if (!token || endingSession) return;
-  if (disconnect && !confirm("Disconnect Google and clear this device’s cached calendar?")) return;
-  endingSession = true;
+async function logout() {
   ++generation;
-  renderSettings();
-  try {
-    await request(disconnect ? "/auth/disconnect" : "/auth/logout", { token, data: {} });
-  } catch (error) {
-    if (disconnect && error.message !== "disconnected") {
-      issue = error.message;
-      connectionNote = "Couldn’t disconnect. Check Tailscale and try again.";
-      endingSession = false;
-      renderSettings();
-      return;
-    }
-    connectionNote = "Signed out on this device";
-  }
-  set(pairKey, null);
+  set(connectedKey, connected = false);
   set(sessionKey, null);
   set(preferencesKey, null);
-  session = pairing = null;
-  recolorAfterPair = undefined;
   preferences = {};
   calendars = [];
   lastRefresh = 0;
-  issue = "";
-  endingSession = false;
-  if (disconnect) connectionNote = "Google disconnected";
+  issue = connectionNote = "";
   $("details").close();
   await cache.clear().catch(() => {});
   loadView();
 }
 
+async function disconnect() {
+  if (disconnecting || !confirm("Disconnect Google and clear this device’s cached calendar?")) return;
+  disconnecting = true;
+  ++generation;
+  renderSettings();
+  try {
+    await request("/auth/disconnect", { data: {} });
+    await logout();
+    connectionNote = "Google disconnected";
+  } catch (error) {
+    issue = error.message;
+    connectionNote = "Couldn’t disconnect. Check Tailscale and try again.";
+  } finally {
+    disconnecting = false;
+    renderSettings();
+  }
+}
+
 function resume() {
-  pollPair();
+  if (recoloring) {
+    const event = recoloring;
+    recoloring = undefined;
+    if ($("details").open) openEvent(event);
+  }
   if (currentZone !== zone()) { loadView(true); return; }
-  if (session && (issue || Date.now() - Math.min(...validDays().map(key => coverage.get(key) || 0)) >= REFRESH_MS)) refresh();
+  if (connected && (issue || Date.now() - Math.min(...validDays().map(key => coverage.get(key) || 0)) >= REFRESH_MS)) refresh();
   else { renderStatus(); if (dateKey() !== lastDay) paint(); }
   lastDay = dateKey();
 }
@@ -458,19 +409,18 @@ $("next").onclick = () => step(1);
 $("today").onclick = () => navigate(dateKey());
 $("settings-button").onclick = openSettings;
 $("connect").onclick = openSettings;
-$("pair").onclick = startPairing;
-$("continue").onclick = () => {
-  if (!pairing) { window.InstallHint.hide(); beginPair(); return; }
-  pairing = null;
-  recolorAfterPair = undefined;
-  set(pairKey, null);
-  connectionNote = "";
-  renderStatus();
+$("pair").onclick = () => {
+  if (!window.InstallHint.show()) { connect(); return; }
+  settings.append($("install-hint"));
+  connectionNote = "Install gcal first to connect from your Home Screen, or continue here.";
   renderSettings();
+  $("continue").hidden = false;
 };
+$("continue").onclick = connect;
 $("appearance").onchange = event => Theme.set(event.target.value);
-$("logout").onclick = () => endSession(false);
-$("disconnect").onclick = () => endSession(true);
+$("authorize").href = apiOrigin + "/auth/login";
+$("logout").onclick = logout;
+$("disconnect").onclick = disconnect;
 for (const button of document.querySelectorAll("[data-mode]")) {
   button.onclick = () => navigate(selected, button.dataset.mode, false);
 }
@@ -492,15 +442,13 @@ scroll.addEventListener("touchend", event => {
   }
 }, { passive: false });
 new ResizeObserver(() => fitCalendar(app, scroll)).observe(scroll);
-window.addEventListener("online", () => { pollPair(); refresh(); });
+window.addEventListener("online", refresh);
 window.addEventListener("offline", renderStatus);
 settings.addEventListener("close", () => window.InstallHint.hide());
 window.addEventListener("storage", event => {
-  if (event.key === sessionKey && !isDemoLink && get(sessionKey) !== session) location.reload();
+  if (event.key === connectedKey && !isDemoLink && Boolean(get(connectedKey)) !== connected) location.reload();
 });
 Theme.init();
 startShell(APP_V, VER_PREFIX, refresh, resume);
 setInterval(() => { if (!document.hidden) resume(); }, REFRESH_MS);
-setInterval(pollPair, 2500);
 loadView(true);
-pollPair();

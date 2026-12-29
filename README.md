@@ -6,7 +6,7 @@ A Google Calendar PWA for iPhone with optional event recoloring. The week is a f
 
 ## Install
 
-On the iPhone, connect Tailscale and open gcal in Safari. Use **Share → Add to Home Screen** and launch gcal from its icon. Tap **Connect Google**, open **Authorize in browser**, and return to the Home Screen app after authorizing. The app picks up the authorization when it resumes. Before connecting, gcal displays a labeled sample calendar.
+On the iPhone, connect Tailscale and open gcal in Safari. Use **Share → Add to Home Screen** and launch gcal from its icon. Tap **Connect**. If the mini has no Google authorization yet, open **Authorize in browser**, approve access, and return to the app, which picks it up when it resumes. Before connecting, gcal displays a labeled sample calendar.
 
 ## Recolor events
 
@@ -33,10 +33,10 @@ The widget runtime takes one file with no imports, so `widget.js` copies rules f
 | `GCAL_REDIRECT_URI` | Exact registered HTTPS callback, default shown above |
 | `GCAL_FRONTEND_ORIGIN` | Allowed browser origin, defaults to `https://jsundram.github.io` |
 | `GCAL_PORT` | Loopback HTTP port, defaults to `8795` |
-| `GCAL_TAILSCALE_LOGIN` | Optional Tailscale login allowed in without a gcal session, defaults to `GCAL_OWNER_EMAIL` |
+| `GCAL_TAILSCALE_LOGIN` | The owner’s Tailscale login, such as `owner@github`, defaults to `GCAL_OWNER_EMAIL` |
 | `GCAL_STATE_DIR` | Optional credential directory override, defaults to `~/Library/Application Support/gcal` |
 
-If Google revokes or expires the refresh token, open **Settings → Reconnect Google**. **Log out** clears this device’s private cache and invalidates its session when the API is reachable. **Disconnect Google** revokes the Google grant and invalidates all gcal sessions. Devices connected at the time can clear their local data as soon as they next receive the invalid-session response. To review or revoke the grant directly, use [Google Account connections](https://myaccount.google.com/connections).
+If Google revokes or expires the refresh token, open **Settings → Authorize in browser**. **Log out** clears this device’s private cache and preferences. Tapping **Connect** brings the calendar back, so remove a lost device from the tailnet. **Disconnect Google** revokes the Google grant for every device. Other devices clear their local data the next time they reach the API. To review or revoke the grant directly, use [Google Account connections](https://myaccount.google.com/connections).
 
 ## Deploy and develop
 
@@ -44,7 +44,7 @@ GitHub Pages publishes the static app through `.github/workflows/pages.yml`. The
 
 The Mac mini runs a Node service on `127.0.0.1:8795`, with Tailscale Serve forwarding private HTTPS on port `9443`. From a checkout on the mini, run `bash deploy/install-mini.sh` under the logged-in service account. The script installs or updates the dedicated LaunchAgent and preserves its OAuth configuration. To check the setup, run `tailscale serve status` and `launchctl print "gui/$(id -u)/com.jsundram.gcal"`.
 
-The API accepts either a paired gcal session or the owner's Tailscale login, which Serve adds to each request and strips from incoming ones. This relies on the service listening only on loopback. Requests from tagged devices carry no login. To check it from an untagged device on the tailnet, expect `{"connected":true}` from:
+The API recognizes the owner by Tailscale login, which Serve adds to each request and strips from incoming ones. The app keeps no token. Until every device runs `gcal-v10`, the API also accepts the paired sessions that earlier versions use. This relies on the service listening only on loopback. Requests from tagged devices carry no login. To check it from an untagged device on the tailnet, expect `{"connected":true}` from:
 
 ```sh
 curl -H 'Origin: https://jsundram.github.io' https://mini.tail8b0808.ts.net:9443/api/session
@@ -64,6 +64,6 @@ The browser suite uses local Chrome on macOS. Set `GCAL_CHROME` to another Chrom
 ## Design and architecture
 
 - gcal uses vanilla HTML, CSS, and JavaScript from [pwa-starter](https://github.com/jsundram/pwa-starter/tree/7774b18). It retains the install hint, theme and safe-area handling, standalone pull-to-refresh, icon scripts, cache repair, version guard, and update notification. Bump the numeric version in both `sw.js` and `app.js` when editing precached files. Analytics is disabled.
-- GitHub Pages keeps the installable shell public and available independently of the mini. The Calendar API proxy stays in the tailnet. Interactive OAuth uses an HTTP-only, Secure, SameSite=Lax state cookie, OAuth state, and PKCE. The installed app claims the authorization with a device secret, then sends an opaque app session to the API. This allows Safari to handle sign-in while the installed app keeps its own storage. The mini keeps Google tokens server-side.
+- GitHub Pages keeps the installable shell public and available independently of the mini. The Calendar API proxy stays in the tailnet. Interactive OAuth uses an HTTP-only, Secure, SameSite=Lax state cookie, OAuth state, and PKCE. Safari handles sign-in, and the installed app sees the result on its next API request. The mini keeps Google tokens server-side.
 - IndexedDB stores fetched days separately from the service worker’s shell. A complete successful fetch replaces each day in the requested window, including empty days. The app prefetches the neighboring weeks and refreshes foreground data every five minutes. API failures preserve earlier results and show availability or freshness.
 - The device time zone determines timed events’ day and band. Leading times such as `7 p.m.` or `11am–1:45pm` determine the displayed time for timed events and single-day all-day entries. A title range sets both times. A start-only title keeps the recorded duration of a timed event. The details retain Google’s original times. All-day dates use Google’s exclusive end date. Events continuing past midnight receive a subsequent-day indicator. A timed event occupies its starting band even if it extends into another band.

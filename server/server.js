@@ -127,12 +127,21 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       const url = new URL(request.url, "http://localhost");
       const path = url.pathname;
       const method = request.method;
+      // Tailscale Serve sets this header itself. It is trustworthy only because the server listens on loopback behind Serve.
+      // A request that carries a token stands or falls by the token, so logout and expiry still hold.
+      const tailnet = !request.headers.authorization && Boolean(config.tailscaleLogin)
+        && request.headers["tailscale-user-login"]?.toLowerCase() === config.tailscaleLogin;
       prune();
       if (path === "/health" && method === "GET") return json(200, { status: "ok", configured });
       if (method === "OPTIONS") return trusted ? response.writeHead(204).end() : json(403, { error: "origin" });
 
       if (path === "/auth/login" && method === "GET") {
-        const id = url.searchParams.get("pair");
+        let id = url.searchParams.get("pair");
+        if (!id && tailnet) {
+          id = random();
+          // No challenge, so no device can claim a session from it.
+          pairs.set(id, { recolor: url.searchParams.has("recolor"), approved: false, expires: now() + pairLifetime });
+        }
         if (!configured || disconnecting || !pairs.has(id) || pairs.get(id).approved) {
           return browserPage(response, 400, "Return to gcal and start a new connection.");
         }
@@ -182,12 +191,9 @@ export function buildServer(config, google = googleClient(config), now = Date.no
 
       const rawToken = request.headers.authorization?.match(/^Bearer ([\da-f]{64})$/)?.[1];
       const key = rawToken && digest(rawToken);
-      const session = storage.get();
-      // Tailscale Serve sets this header itself. It is trustworthy only because the server listens on loopback behind Serve.
-      // A request that carries a token stands or falls by the token, so logout and expiry still hold.
-      const tailnet = !request.headers.authorization && Boolean(config.tailscaleLogin)
-        && request.headers["tailscale-user-login"]?.toLowerCase() === config.tailscaleLogin;
-      const allowed = state => state.owner === config.owner && (tailnet || state.sessions[key] > now());
+      const stored = storage.get();
+      const session = stored.owner === config.owner ? stored : { sessions: {} };
+      const allowed = state => tailnet || state.owner === config.owner && state.sessions[key] > now();
       const recolors = state => allowed(state) && Boolean(state.recolorRefresh && (tailnet || state.recolorSessions?.[key]));
       const authenticated = allowed(session);
       if (path === "/api/pair/start" && method === "POST") {
@@ -223,7 +229,7 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         delete sessions[key];
         delete recolorSessions[key];
         for (const [id, pair] of pairs) if (pair.challenge === key) pairs.delete(id);
-        storage.save({ ...session, sessions, recolorSessions });
+        storage.save({ ...stored, sessions, recolorSessions });
         return json(200, { connected: false });
       }
       if (path === "/auth/disconnect" && method === "POST") {
@@ -239,7 +245,7 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         return json(200, { connected: false });
       }
 
-      if (!session.refresh) throw new ApiError(401, "reconnect");
+      if (!session.refresh) throw new ApiError(401, tailnet ? "disconnected" : "reconnect");
       const canRecolor = recolors(session);
       if (path === "/api/calendars" && method === "GET") {
         const [calendars, colors] = await Promise.all([google.calendars(session.refresh), google.colors(session.refresh)]);
