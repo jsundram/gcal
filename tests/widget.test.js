@@ -90,11 +90,23 @@ test("each page is 1 day, today comes first, and the arrows reach every event", 
       if (!page) assert.equal(offset, 0, `${family} at ${now}`);
       if (!page) assert.equal(shown.includes("Nothing left today"), now > 20);
       for (const text of shown.slice(3)) if (text in own || text === "Away") { seen.add(text); if (text !== "Away") assert.equal(offset, own[text], `${family} page ${page}: ${text}`); }
-      const later = buttons(tree).find(b => b.action === "turn" && b.args.by === 1);
+      const later = buttons(tree).find(b => b.action === "later");
       if (!later || later.hidden) break;
     }
     assert.deepEqual([...seen].sort(), events.map(e => e.summary).sort(), family);
   }
+});
+
+test("a trip under way does not lead the day, shrink it or count in it", () => {
+  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Capsule", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
+  const { widget } = load(nodes), isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);
+  const camp = { ...timed("Camp", 0, 0), start: { dateTime: at(15, 0, addDays(day, -1)) }, end: { dateTime: at(11, 0, addDays(day, 3)) } };
+  const show = events => texts(widget.render({ family: "small", width: 162, height: 162, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events: rowsOf({ events }), at: 1, labels: {}, open: {}, page: {} } }));
+  const busy = show([camp, timed("Call", 9, 10), timed("Lunch", 12, 13)]), weekday = new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(localDate(addDays(day, 3)));
+  assert.deepEqual(busy.slice(2), ["2 left", "Call", "9a · 1h", "12p", "Lunch", "Camp", "to " + weekday]);
+  assert.ok(!show([camp]).some(text => /Now|Clear|Nothing/.test(text)));
+  const full = [9, 11, 13, 15].map(hour => timed("Meeting " + hour, hour, hour + 1));
+  assert.ok(!show([camp, ...full]).includes("Camp"));
 });
 
 test("the small widget reaches all 24 colors", () => {
