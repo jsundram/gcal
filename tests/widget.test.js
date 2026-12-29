@@ -109,10 +109,10 @@ test("a trip under way is only an initial, and only today", () => {
 });
 
 test("an event stands lower the later it is, and a full day still fits", () => {
-  const { spread, rowsOf } = load(), place = (hours, h = 40) => { let y = 0; return spread(rowsOf({ events: hours.map(hour => timed("At " + hour, hour, hour + 1)) }).map(e => ({ e, h })), 108).map(r => { const top = y + r.before; y = top + h + 4; return top; }); };
+  const { spread, rowsOf } = load(), place = (hours, h = 40) => { let y = 0; return spread(rowsOf({ events: hours.map(hour => timed("At " + hour, hour, hour + 1)) }).map(e => ({ e, h })), 108).map(r => { const top = y + r.before; y = top + h + 2; return top; }); };
   assert.deepEqual(plain([place([7]), place([15]), place([22])]), [[0], [34], [68]]);
   assert.deepEqual(plain(place([9, 18])), [5, 49]);
-  assert.deepEqual(plain(place([20, 21])), [24, 68]);
+  assert.deepEqual(plain(place([20, 21])), [26, 68]);
   assert.ok(place([9, 10, 11], 32).at(-1) + 32 <= 108);
 });
 
@@ -120,7 +120,7 @@ test("a longer event is never shorter on the page, whatever the names", () => {
   const { fit, grow, rowsOf, DENSE } = load(), ctx = { now: 0, units: { hours: 12 } };
   const heights = (...events) => grow([fit(ctx, rowsOf({ events }), 146, 120, { ...DENSE.looks[2], pad: 4 })], 120)[0].rows.map(r => r.h);
   const [prep, main] = heights(timed("Sextet Prep Sesh", 13, 15), timed("IEJ", 15, 21));
-  assert.ok(main > prep + 10 && main + prep + 4 <= 120, `${main} > ${prep}`);
+  assert.ok(main > prep + 10 && main + prep + 2 <= 120, `${main} > ${prep}`);
   const [wordy, long] = heights(timed("A name that needs more than a line", 9, 10), timed("Trio", 14, 17));
   assert.ok(long >= wordy, `${long} >= ${wordy}`);
   const [allDay, short] = heights(dated("Holiday"), timed("Call", 9, 10));
@@ -129,7 +129,7 @@ test("a longer event is never shorter on the page, whatever the names", () => {
 
 test("a label's color shows exactly as the calendar gives it", () => {
   const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
-  const { widget } = load(nodes), isNode = a => Array.isArray(a.args), fills = node => [...node.args.filter(a => a.background).map(a => a.background), ...node.args.filter(isNode).flatMap(fills)];
+  const { widget } = load(nodes), isNode = a => Array.isArray(a.args), fills = node => [...(node.type === "Rectangle" ? [node.args[0].fill] : []), ...node.args.filter(isNode).flatMap(fills)];
   const colors = ["#e4c441", "#f03d25", "#616161"], events = rowsOf({ events: colors.map((color, i) => timed("Event " + i, 10 + 2 * i, 11 + 2 * i, { color })) });
   const tree = widget.render({ family: "large", width: 342, height: 358, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events, at: 1, labels: {}, open: {}, page: {} } });
   assert.deepEqual(plain(fills(tree)), colors);

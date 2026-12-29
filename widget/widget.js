@@ -88,7 +88,7 @@ const timeWidth = (s, font) => (s && [...s].reduce((n, c) => n + (c === ":" ? 5 
 const lasts = e => { const m = Math.round((e.b - e.a) / 60000); return [m >= 60 && Math.floor(m / 60) + "h", m % 60 && m % 60 + "m"].filter(Boolean).join(" "); };
 
 // How a page can draw its events, best first: with time and place below the name, with the time, or on 1 line. All events of a page look alike, and their height says how long they last.
-const PAD = 20 - EDGE, GAP = 4, SHRINK = 0.9, AIR = [4], TIGHT = [4, 2];
+const PAD = 20 - EDGE, GAP = 2, SHRINK = 0.9, AIR = [4], TIGHT = [4, 2];
 const looks = (big, small) => [{ ...big, sub: true, place: true, pads: AIR }, { ...big, sub: true, pads: AIR }, { ...small, sub: true, pads: AIR }, { ...small, pads: TIGHT }];
 const DENSE = { font: 13, line: 16, up: { font: 17, line: 21 }, looks: looks({ font: 15, line: 19 }, { font: 13, line: 16 }) }, ROOMY = { font: 15, line: 19, up: { font: 20, line: 25 }, looks: looks({ font: 17, line: 21 }, { font: 15, line: 19 }) };
 const fit = (ctx, events, width, room, k) => {
@@ -123,13 +123,13 @@ const spread = (rows, room) => {
     return { ...r, before };
   });
 };
-// Every event is drawn alike: a block of its label's color, its name, and lighter the rest.
+// Every event is drawn alike: its name, and lighter the rest, on a band of its label's color.
 const strip = (ctx, { e, k, h, lines, sub, place, width }, wide) => {
   const on = e.a != null && !e.x && e.a <= ctx.now, end = isLong(e) ? say(e.u - 1, ctx.locale, { weekday: "short" }) : clockOf(e.b, ctx), color = inkOn(e.c);
   const when = e.a == null ? "to " + end : on ? "Now" + (e.b > e.a ? " until " + end : "") : [timeOf(e, ctx), isLong(e) ? "to " + end : lasts(e)].filter(Boolean).join(" · ");
   const small = (s, now) => t(s, { ...P, weight: now ? "semibold" : "regular", color, height: LINE, ...LEFT });
   // The words stand in the middle, so a name that needs a line less than reckoned leaves no hole.
-  return HStack({ align: "center", spacing: 0, height: h, background: e.c, cornerRadius: 8, ...LEFT },
+  return HStack({ align: "center", spacing: 0, height: h, ...LEFT },
     HStack({ align: "top", spacing: 0, padding: { leading: PAD, trailing: 8 }, width, frameAlign: "leading" },
       sub || e.a == null ? null : t(timeOf(e, ctx), { font: k.font, height: k.line, weight: on ? "semibold" : "regular", color, width: wide, frameAlign: "leading", monospacedDigit: true }),
       VStack({ align: "leading", spacing: 0, ...LEFT },
@@ -153,6 +153,11 @@ const taps = (ctx, rows, wide) => {
   if (groups.length > 1 && tall(groups.at(-1)) < 32) groups.at(-2).push(...groups.pop());
   // The heights are fixed: iOS squeezes flexible ones to an equal share of the page, and names run into each other.
   return groups.map(g => { const height = Math.max(32, tall(g)); return VStack({ padding: { top: g[0].before }, ...LEFT }, Button({ action: "open", args: { n: ctx.state.events.indexOf(g[0].e) }, height, ...LEFT }, VStack({ align: "leading", spacing: GAP, height, maxWidth: "infinity", frameAlign: "topLeading" }, g.map((r, i) => VStack({ padding: { top: i ? r.before : 0 }, ...LEFT }, strip(ctx, r, wide)))))); });
+};
+// The bands run to the edges of the widget, which cuts their corners. Words and taps stay inside, so the bands lie under them. A band that ends near the foot runs on to it.
+const bands = (rows, width, room) => {
+  const left = room + GAP - rows.reduce((n, r) => n + r.before + r.h + GAP, 0);
+  return VStack({ align: "leading", spacing: GAP }, rows.map((r, i) => VStack({ padding: { top: r.before } }, Rectangle({ width, height: r.h + (i === rows.length - 1 && left <= PAD ? left + EDGE : 0), fill: r.e.c, ...P }))));
 };
 const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 // The calendar's labels, as in the app: names first, then plain colors.
@@ -191,15 +196,16 @@ const detail = (ctx, e, following) => {
   // Notes show whole or not at all.
   const notes = e.m ? linesOf(e.m, inner, 13) : 0, spare = notes * LINE + 8 <= h - 2 * pad - need * step - shown.length * LINE ? notes : 0;
   const tall = 2 * pad + need * step + shown.length * LINE + (spare ? spare * LINE + 8 : 0);
-  const card = VStack({ align: "leading", spacing: 0, padding: { vertical: pad, leading: PAD, trailing: 8 }, width: w, height: big ? tall : h, frameAlign: "leading", background: e.c, cornerRadius: 8 },
+  const beside = medium || wide, foot = beside || !has;
+  const card = VStack({ align: "leading", spacing: 0, padding: { top: pad, bottom: pad + (foot ? EDGE : 0), leading: PAD + EDGE, trailing: 8 }, width: (beside && has ? w : full + EDGE) + EDGE, height: (big && !foot ? tall : h) + (foot ? EDGE : 0), frameAlign: "leading", background: e.c },
     t(e.t, { ...P, font: size, weight: "semibold", color: fore, strikethrough: e.x, lineLimit: need, height: need * step, ...(tight ? { minScale: 0.7 } : {}), textAlign: "leading", maxWidth: "infinity", frameAlign: "topLeading" }),
     shown.map((s, i) => t(s, { ...P, color: fore, weight: i ? "regular" : "medium", height: LINE, ...LEFT })),
     spare > 0 ? t(e.m, { ...P, color: fore, weight: "regular", lineLimit: spare, height: spare * LINE + 8, textAlign: "leading", padding: { top: 8 }, maxWidth: "infinity", frameAlign: "topLeading" }) : null);
-  const bar = HStack({ spacing: 0, height: 32, ...LEFT },
+  const bar = HStack({ spacing: 0, height: 32, padding: { horizontal: EDGE }, ...LEFT },
     Button({ action: "close", height: 32, ...LEFT, label: "Back to the calendar" }, HStack({ spacing: 4, height: 32, padding: { leading: 4 }, ...LEFT }, Icon("caret-left", { font: 15, style: "bold", color: accent, label: "Back" }), t(tight ? (isLong(e) ? "" : say(Math.max(e.d, dayOf(ctx.now)), ctx.locale, { weekday: "short" }) + " ") + facts[0] : dayName(ctx, Math.max(e.d, dayOf(ctx.now)), big), { font: 15, weight: "semibold", color: accent, minScale: 0.7 }))),
     Button({ action: "step", args: { n: following }, hidden: following < 0, width: 32, height: 32, label: "Next event" }, Icon("caret-right", { font: 17, color: muted, label: "Next event", width: 32, height: 32 })));
   const colors = !has ? null : small ? someTiles(ctx, e, 4, 2) : medium ? someTiles(ctx, e, 5, 3) : VStack({ align: "leading", spacing: 8, ...(wide ? { width: w, height: h, frameAlign: "topLeading" } : { padding: { top: 4 } }) }, picks);
-  return VStack({ align: "leading", spacing: 4, padding: EDGE, ...FULL, frameAlign: "topLeading" }, bar, medium || wide ? HStack({ align: "top", spacing: EDGE }, card, colors) : [card, colors]);
+  return VStack({ align: "leading", spacing: 4, padding: { top: EDGE }, ...FULL, frameAlign: "topLeading" }, bar, beside ? HStack({ align: "top", spacing: EDGE }, card, colors) : [card, colors && VStack({ padding: { leading: EDGE } }, colors)]);
 };
 const next = ctx => { const [today, ahead] = agenda(ctx.state.events, ctx.now), e = today.list.find(e => e.a > ctx.now) ?? today.list.find(e => e.a != null && !isLong(e)) ?? ahead?.list[0] ?? today.list[0]; return e && { e, day: Math.max(e.d, today.day), today: today.day }; };
 const when = (ctx, { e, day, today }) => [day > today && say(day, ctx.locale, { weekday: "short" }), timeOf(e, ctx) || "all day"].filter(Boolean).join(" ");
@@ -255,7 +261,7 @@ widget = {
         t(ctx.loadError ? "Can't reach mini" : "Loading", { font: 17, minScale: 0.8 }), t(ctx.loadError ? "Check Tailscale" : "Calendar", { weight: "regular", color: muted })), corner);
     const chosen = s.events[s.open?.[f]], place = flat.indexOf(chosen);
     if (chosen && place >= 0) return ZStack({ ...root, align: "topLeading" }, s.more?.[f] >= 0 && labelsOf(ctx, chosen).length ? allTiles(ctx, chosen, s.more[f]) : detail(ctx, chosen, s.events.indexOf(flat[place + 1])));
-    const k = ["small", "medium"].includes(f) ? DENSE : ROOMY, full = W - 2 * EDGE, half = (full - EDGE) / 2, room = H - 2 * EDGE - TOP - GAP, today = dayOf(ctx.now);
+    const k = ["small", "medium"].includes(f) ? DENSE : ROOMY, full = W - 2 * EDGE, half = (W - GAP) / 2 - EDGE, room = H - 2 * EDGE - TOP - GAP, today = dayOf(ctx.now);
     const columns = f === "medium" || f === "extraWide" ? [[full], [half, half]] : [[full]];
     const pack = (events, widths, look) => {
       const views = widths.map(width => { const { rows, n, wide } = fit(ctx, events, width, room, look); events = events.slice(n); return { rows, wide, width }; });
@@ -281,9 +287,11 @@ widget = {
     const trips = at || !away.length ? null : Button({ action: "open", args: { n: s.events.indexOf(away[0]) }, width: 32, height: TOP, label: "Under way" },
       t(away.slice(0, 2).map(e => [...e.t][0]).join(""), { ...P, font: 13, color: muted, minScale: 0.7, textAlign: "center", width: away.length > 1 ? 32 : 22, height: 22, border: { color: away[0].c, width: 1 }, cornerRadius: 11 }));
     const later = turn(1, "caret-right", "Later"), arrows = trips ? [trips, later] : pages.length > 1 ? [turn(-1, "caret-left", "Earlier"), later] : null;
-    return VStack({ ...root, padding: EDGE, align: "leading", spacing: GAP, frameAlign: "topLeading" },
-      HStack({ height: TOP, spacing: 0, ...LEFT }, HStack({ spacing: 6, padding: { leading: PAD }, ...LEFT }, pageName(ctx, day)), arrows, f === "small" ? null : refresh),
-      HStack({ align: "top", spacing: EDGE }, views.map(({ width, rows, wide }) => VStack({ align: "leading", spacing: GAP, width, height: room, frameAlign: "topLeading" }, taps(ctx, rows, wide)))));
+    const bleed = views.length > 1 ? (W - GAP) / 2 : W;
+    return VStack({ ...root, padding: { top: EDGE }, align: "leading", spacing: GAP, frameAlign: "topLeading" },
+      HStack({ height: TOP, spacing: 0, padding: { horizontal: EDGE }, ...LEFT }, HStack({ spacing: 6, padding: { leading: PAD }, ...LEFT }, pageName(ctx, day)), arrows, f === "small" ? null : refresh),
+      HStack({ align: "top", spacing: GAP }, views.map(({ width, rows, wide }, i) => ZStack({ align: "topLeading", width: bleed, height: room + EDGE, frameAlign: "topLeading" }, bands(rows, bleed, room),
+        VStack({ padding: { leading: i ? 0 : EDGE } }, VStack({ align: "leading", spacing: GAP, width }, taps(ctx, rows, wide)))))));
   },
   extraWide: ctx => widget.render(ctx),
   lockScreen: {
