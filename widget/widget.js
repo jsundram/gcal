@@ -105,7 +105,7 @@ const fit = (ctx, items, width, room, k) => {
 };
 const strip = (ctx, { e, h, lines, note, span }, wide, k) => {
   const c = e.c, on = e.a != null && e.a <= ctx.now, whole = e.a == null, label = toInk(c, 0.83, 0.72), o = { font: k.font, height: k.line };
-  const row = HStack({ align: "top", spacing: 0, height: h, background: whole ? band : onPaper(c, on ? 0.5 : 0.32), opacity: e.x ? 0.6 : 1, cornerRadius: 3, ...LEFT },
+  const row = HStack({ align: "top", spacing: 0, height: h, background: whole ? band : onPaper(c, on ? 0.5 : 0.32), opacity: e.x ? 0.75 : 1, cornerRadius: 3, ...LEFT },
     Rectangle({ width: 4, height: h, fill: toInk(c, 0.34, 0.23), ...P }),
     HStack({ align: "top", spacing: 0, padding: { top: (h - lines * k.line - (note ? LINE : 0)) / 2, leading: PAD - 4, trailing: 4 }, ...LEFT },
       whole ? null : t(timeOf(e, ctx), { ...o, weight: "bold", color: label, width: wide, frameAlign: "leading", monospacedDigit: true }),
