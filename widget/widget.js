@@ -143,11 +143,13 @@ const taps = (ctx, rows, wide) => {
 const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 // The calendar's labels, as in the app: names first, then plain colors.
 const choices = (ctx, e, width, most) => {
-  const all = e.w ? ctx.state.labels?.[e.k] ?? [] : [], per = Math.floor((width + 8) / 40), rows = [...chunk(all.filter(l => l.n), Math.max(3, Math.floor((width + 8) / 84))), ...chunk(all.filter(l => !l.n), per)].slice(0, most);
-  return rows.map(row => HStack({ spacing: 8, height: 32, ...LEFT }, row.map(l => {
-    const on = l.i === e.s, w = row[0].n ? (width - 8 * (row.length - 1)) / row.length : 32;
+  const all = e.w ? ctx.state.labels?.[e.k] ?? [] : [], named = all.filter(l => l.n), per = Math.floor((width + 8) / 40), tight = most === 1 && named.length > 3, gap = tight ? 6 : 8;
+  // More names than 1 row holds: their initials, on their colors.
+  const rows = [...chunk(named, tight ? 4 : Math.ceil(named.length / Math.ceil(named.length / Math.max(3, Math.floor((width + 8) / 84))))), ...chunk(all.filter(l => !l.n), per)].slice(0, most);
+  return rows.map(row => HStack({ spacing: gap, height: 32, ...LEFT }, row.map(l => {
+    const on = l.i === e.s, w = row[0].n && !tight ? (width - 8 * (row.length - 1)) / row.length : 32;
     return Button({ action: "paint", args: { label: l.i }, width: w, height: 32, background: l.c, cornerRadius: 8, border: { color: on ? ink : l.c, width: 2 }, label: (l.n || "Color " + l.c) + (on ? ", chosen" : "") },
-      l.n ? t(l.n, { color: inkOn(l.c), minScale: 0.7, padding: { horizontal: 3 } }) : on ? Icon("check", { font: 15, style: "bold", color: inkOn(l.c), label: "Chosen" }) : Rectangle({ fill: l.c, width: 12, height: 12 }));
+      l.n ? t(tight ? [...l.n][0] : l.n, { color: inkOn(l.c), minScale: 0.7, padding: { horizontal: 3 } }) : on ? Icon("check", { font: 15, style: "bold", color: inkOn(l.c), label: "Chosen" }) : Rectangle({ fill: l.c, width: 12, height: 12 }));
   })));
 };
 const range = (ctx, a, b) => clockOf(a, ctx) + (b > a ? "–" + clockOf(b, ctx) : "");
