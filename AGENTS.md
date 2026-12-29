@@ -16,7 +16,7 @@
 - When the owner reports an odd case, look for the rule it breaks before patching the case. Add no embellishment they did not ask for.
 - An empty day is peaceful. Do not fill it. Size, position, color and corners each mean something, so none varies for decoration.
 
-- A label's color shows exactly as chosen in every view and in the widget: flat, never tinted, mixed or dimmed. The words on it turn dark or white (`inkOn`).
+- A label's color shows exactly as chosen in every view and in the widget: flat, never tinted, mixed or dimmed. The words on it turn dark or white (`inkOn`). In the app dark words are only for light colors.
 
 ## Code and verification
 

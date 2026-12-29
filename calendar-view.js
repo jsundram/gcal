@@ -62,11 +62,13 @@ function appendEventName(target, event, prefix = "", whole = false) {
   target.append(document.createTextNode(prefix), birthday);
 }
 
-// The widget's rule: a label's color shows exactly as chosen, and the words on it turn dark or white.
+// A label's color shows exactly as chosen, and the words on it turn dark or white.
+// The WCAG ratio favors dark words down to a luminance of .19, but on saturated mid-tones such as red, teal and blue
+// white reads better. So words are white wherever white has a ratio of 3 or more, which is a luminance up to .3.
 function inkOn(color) {
   const [r, g, b] = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255)
     .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
-  return .2126 * r + .7152 * g + .0722 * b > .19 ? "#14181a" : "#fff";
+  return .2126 * r + .7152 * g + .0722 * b > .3 ? "#14181a" : "#fff";
 }
 
 function setEventColor(element, event) {

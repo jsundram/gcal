@@ -219,7 +219,7 @@ try {
     assert.deepEqual(renderedColors.map(card => card.source), ["#ed4030", "#b9a5ef"]);
     assert.deepEqual(renderedColors.map(card => card.fill), ["rgb(237, 64, 48)", "rgb(185, 165, 239)"]);
     assert.ok(renderedColors.every(card => card.border === "0px"));
-    assert.deepEqual(renderedColors.map(card => card.ink), ["rgb(20, 24, 26)", "rgb(20, 24, 26)"]);
+    assert.deepEqual(renderedColors.map(card => card.ink), ["rgb(255, 255, 255)", "rgb(20, 24, 26)"]);
   }
   const titleRange = testPage.getByRole("button", { name: "11:00 AM–1:45 PM, Music session" });
   assert.equal(await titleRange.locator(".event-time").textContent(), "11–145");
