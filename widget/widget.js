@@ -8,11 +8,9 @@ const accent = { light: "#255B87", dark: "#A4C8E9" };
 const lum = c => [1, 3, 5].reduce((n, i, j) => { const v = parseInt(c.slice(i, i + 2), 16) / 255; return n + [0.2126, 0.7152, 0.0722][j] * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
 const inkOn = c => (lum(c) > 0.19 ? "#14181A" : "#FFFFFF");
 const mix = (a, b, k) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
-// The app's flat 32% tint looks gray on a Home Screen. So here a label's color washes in from the left, as strong as the words on it allow.
+// The app's 32% tint looks gray on a Home Screen, so here it is stronger, as far as the words on it allow. In dark mode it darkens toward black, not toward the paper's gray, which would turn gold to olive.
 const most = (base, c, from, fits) => { let k = from; while (k > 0.3 && !fits(lum(mix(base, c, k)))) k -= 0.03; return mix(base, c, k); };
-const washes = {};
-// In dark mode the color darkens toward black, not toward the paper's gray, which would turn gold to olive.
-const wash = c => washes[c] ??= { linear: [{ light: most(paper.light, c, 0.66, l => l > 0.3), dark: most("#000000", c, 0.84, l => l < 0.16) }, { light: mix(paper.light, c, 0.18), dark: mix(paper.dark, c, 0.18) }], from: "leading", to: "trailing" };
+const tints = {}, tint = c => tints[c] ??= { light: most(paper.light, c, 0.5, l => l > 0.3), dark: most("#000000", c, 0.72, l => l < 0.13) };
 const quiet = { light: "#49545A", dark: "#D0D7D6" };
 
 const clockPrefix = /^(\d{1,2})(?:(:)(\d{2})|(\d{2}))?(\s*\?)?(?:\s*([ap])\.?\s*m\.?)?(\s*\?)?(?=\s|$|[:–—,-])/i;
@@ -100,7 +98,7 @@ const DENSE = { font: 13, line: 16, up: { font: 17, line: 21 }, looks: looks({ f
 const fit = (ctx, events, width, room, k) => {
   const wide = k.sub ? 0 : Math.max(0, ...events.map(e => timeWidth(timeOf(e, ctx), k.font)));
   const rows = events.map(e => {
-    const lines = Math.min(linesOf(e.t, width - PAD - 8 - (e.a == null ? 0 : wide), k.font), 4), sub = !!k.sub, place = k.place && e.l;
+    const lines = Math.min(linesOf(e.t, width - PAD - 8 - (e.a == null ? 0 : wide), k.font), 4), sub = k.sub && (e.a != null || isLong(e)), place = k.place && e.l;
     const tall = lines * k.line + (sub ? LINE : 0) + (place ? LINE : 0);
     return { e, k, lines, sub, place, tall, h: tall + k.pad };
   });
@@ -120,13 +118,13 @@ const spread = (rows, room) => {
     return { ...r, before };
   });
 };
-// Every event is drawn alike: a wash and a bar in its label's color, its name, and quieter the rest.
+// Every event is drawn alike: a tint and a bar of its label's color, its name, and quieter the rest.
 const strip = (ctx, { e, k, h, lines, sub, place, tall }, wide) => {
   const on = e.a != null && !e.x && e.a <= ctx.now, end = isLong(e) ? say(e.u - 1, ctx.locale, { weekday: "short" }) : clockOf(e.b, ctx);
-  const when = e.a == null ? (isLong(e) ? "to " + end : "All day") : on ? "Now" + (e.b > e.a ? " until " + end : "") : [timeOf(e, ctx), isLong(e) ? "to " + end : lasts(e)].filter(Boolean).join(" · ");
+  const when = e.a == null ? "to " + end : on ? "Now" + (e.b > e.a ? " until " + end : "") : [timeOf(e, ctx), isLong(e) ? "to " + end : lasts(e)].filter(Boolean).join(" · ");
   const small = (s, now) => t(s, { ...P, weight: now ? "semibold" : "regular", color: now ? ink : quiet, height: LINE, ...LEFT });
   // The words stand in the middle, so a name that needs a line less than reckoned leaves no hole.
-  return HStack({ align: "center", spacing: 5, height: h, padding: { leading: PAD - 8 }, background: wash(e.c), cornerRadius: 8, ...LEFT },
+  return HStack({ align: "center", spacing: 5, height: h, padding: { leading: PAD - 8 }, background: tint(e.c), cornerRadius: 8, ...LEFT },
     Capsule({ width: 3, height: h - 2 * Math.min(6, (h - tall) / 2), fill: e.c, ...P }),
     HStack({ align: "top", spacing: 0, padding: { trailing: 8 }, ...LEFT },
       sub || e.a == null ? null : t(timeOf(e, ctx), { font: k.font, height: k.line, weight: on ? "semibold" : "regular", color: on ? ink : quiet, width: wide, frameAlign: "leading", monospacedDigit: true }),
