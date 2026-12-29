@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync, chmodSync } from "n
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ApiError, googleClient } from "./google.js";
+import { eventColor } from "../calendar-model.js";
 
 const productionOrigin = "https://jsundram.github.io";
 const pairLifetime = 10 * 60000;
@@ -185,7 +186,9 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       if (!path.startsWith("/api/") && !["/auth/logout", "/auth/disconnect"].includes(path)) {
         return json(404, { error: "not_found" });
       }
-      if (!trusted) throw new ApiError(403, "origin");
+      // The Home Screen widget is no web page, so it sends no Origin. A page that omits its own cannot read the reply.
+      const widget = path === "/api/widget" && method === "GET" && tailnet && !request.headers.origin;
+      if (!trusted && !widget) throw new ApiError(403, "origin");
       if (!configured) throw new ApiError(503, "not_configured");
       if (disconnecting) throw new ApiError(409, "busy");
 
@@ -286,6 +289,17 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         if (updated.eventLabelId !== labelId || !updated.etag) throw new ApiError(502, "color_unconfirmed");
         return json(200, { etag: updated.etag, labelId, color: label.backgroundColor });
       }
+      if (path === "/api/widget" && method === "GET") {
+        const bounds = dateBounds(url.searchParams);
+        const [calendars, colors] = await Promise.all([google.calendars(session.refresh), google.colors(session.refresh)]);
+        const shown = readableCalendars(calendars).filter(({ selected, primary }) => selected ?? primary);
+        const events = await calendarEvents(google, session.refresh, shown, bounds, (event, calendar) => ({
+          summary: event.summary, start: event.start, end: event.end, status: event.status, location: event.location,
+          link: event.htmlLink, reply: event.attendees?.find(person => person.self)?.responseStatus,
+          color: eventColor(event, calendar, colors),
+        }));
+        return json(200, { events });
+      }
       if (path === "/api/events" && method === "GET") {
         const [start, end] = dateBounds(url.searchParams);
         let ids;
@@ -297,14 +311,8 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         const available = new Set(calendars.map(calendar => calendar.id));
         const selected = [...new Set(ids)];
         if (selected.some(id => !available.has(id))) throw new ApiError(400, "unknown_calendar");
-        const events = [];
-        for (let index = 0; index < selected.length; index += 6) {
-          const chunk = await Promise.all(selected.slice(index, index + 6).map(async id => {
-            const items = await google.events(session.refresh, id, start, end);
-            return items.map(event => ({ ...event, calendarId: id }));
-          }));
-          events.push(...chunk.flat());
-        }
+        const events = await calendarEvents(google, session.refresh, selected.map(id => ({ id })), [start, end],
+          (event, { id }) => ({ ...event, calendarId: id }));
         return json(200, { events });
       }
       return json(404, { error: "not_found" });
@@ -312,6 +320,16 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       json(error.status || 500, { error: error instanceof ApiError ? error.message : "unavailable" });
     }
   });
+}
+
+async function calendarEvents(google, refresh, calendars, [start, end], shape) {
+  const events = [];
+  for (let index = 0; index < calendars.length; index += 6) {
+    const chunk = await Promise.all(calendars.slice(index, index + 6).map(async calendar =>
+      (await google.events(refresh, calendar.id, start, end)).map(event => shape(event, calendar))));
+    events.push(...chunk.flat());
+  }
+  return events;
 }
 
 async function requireOwnedCalendar(google, refresh, id) {

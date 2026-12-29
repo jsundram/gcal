@@ -13,7 +13,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const day = dateKey(), at = (hour, minute = 0, key = day) => { const d = localDate(key); d.setHours(hour, minute); return d.toISOString(); };
 const timed = (summary, from, to, more) => ({ id: summary, summary, start: { dateTime: at(from) }, end: { dateTime: at(to) }, ...more });
 const dated = (summary, days = 1, more) => ({ id: summary, summary, start: { date: day }, end: { date: addDays(day, days) }, ...more });
-const rows = events => plain(rowsOf({ data: { events } }));
+const rows = events => plain(rowsOf({ events }));
 
 test("title times parse as in the app", () => {
   const titles = ["5pm Show", "5 p.m. Show", "5? pm Show", "7 p.m.? Show", "11am–1:45pm Show", "9-10:30am Show", "4 to 6pm Show", "10pm-1am Show", "noon Show", "midnight? Show", "08:30 Show", "19:30 Show",
@@ -23,7 +23,7 @@ test("title times parse as in the app", () => {
 
 test("events show the app's title, time and state", () => {
   const events = [timed("5pm Rehearse", 8, 9), timed("7-9:30pm Concert", 8, 9), timed("11pm? Call", 8, 9), timed("~~6pm Supper~~", 8, 9), timed("Lunch", 12, 13, { status: "tentative" }), timed("Late set", 22, 26),
-    dated("2pm Reading"), dated("Festival", 3), dated("5pm Festival", 3), timed("Gone", 9, 10, { status: "cancelled" }), timed("No", 9, 10, { attendees: [{ self: true, responseStatus: "declined" }] })]
+    dated("2pm Reading"), dated("Festival", 3), dated("5pm Festival", 3), timed("Gone", 9, 10, { status: "cancelled" }), timed("No", 9, 10, { reply: "declined", attendees: [{ self: true, responseStatus: "declined" }] })]
     .map(event => ({ ...event, calendarId: "c" }));
   const range = { start: day, end: addDays(day, 5) };
   const app = new Map([...normalize(events, [{ id: "c" }], null, range).values()].flat().filter(e => !e.continuation).map(e => [e.sourceId, e]));
@@ -49,22 +49,25 @@ test("birthdays shorten and copies merge", () => {
 });
 
 test("the agenda drops what is over and names each event once", () => {
-  const events = rowsOf({ data: { events: [dated("Trip", 4), timed("Early", 8, 9), timed("5pm Late", 8, 9), timed("Lunch", 12, 13), { ...timed("Next", 0, 0), start: { dateTime: at(10, 0, addDays(day, 2)) }, end: { dateTime: at(11, 0, addDays(day, 2)) } }] } });
+  const events = rowsOf({ events: [dated("Trip", 4), timed("Early", 8, 9), timed("5pm Late", 8, 9), timed("Lunch", 12, 13), { ...timed("Next", 0, 0), start: { dateTime: at(10, 0, addDays(day, 2)) }, end: { dateTime: at(11, 0, addDays(day, 2)) } }] });
   const names = now => plain(agenda(events, +new Date(now)).map(({ list }) => list.map(e => e.t)));
   assert.deepEqual(names(at(12, 30)), [["Trip", "Lunch", "Late"], ["Next"]]);
   assert.deepEqual(names(at(23)), [["Trip"], ["Next"]]);
 });
 
-test("load reads one window, and tells an empty calendar from a broken reply", async () => {
-  const run = async data => {
+test("load reads one window in order, keeps the color, and reports a bad reply", async () => {
+  const run = async (data, status = 200) => {
     const calls = [], ctx = { now: +new Date(at(7)), state: {} };
-    await load({ connector: { call: async (...call) => (calls.push(call), { data }) } }).widget.load(ctx);
+    const fetch = async url => (calls.push(new URL(url)), { ok: status < 400, status, json: async () => data, text: async () => "no" });
+    await load({ fetch }).widget.load(ctx);
     return { calls, state: plain(ctx.state) };
   };
-  const { calls, state } = await run({ timeZone: "America/New_York" });
-  assert.deepEqual(state.events, []);
-  assert.equal(calls.length, 1);
-  assert.deepEqual([calls[0][1].startTime, calls[0][1].endTime], [day + "T00:00:00", addDays(day, 7) + "T00:00:00"]);
+  const { calls: [url, ...more], state } = await run({ events: [timed("Later", 20, 21, { color: "#d2a821" }), timed("Soon", 9, 10)] });
+  assert.deepEqual(state.events.map(e => [e.t, e.c]), [["Soon", "#647786"], ["Later", "#d2a821"]]);
+  assert.equal(more.length, 0);
+  assert.deepEqual([url.searchParams.get("start"), url.searchParams.get("end")], [localDate(day).toISOString(), localDate(addDays(day, 7)).toISOString()]);
+  assert.deepEqual((await run({ events: [] })).state.events, []);
   await assert.rejects(run({}), /another shape/);
+  await assert.rejects(run({}, 401), /HTTP 401/);
   assert.equal(widget.layout, 2);
 });

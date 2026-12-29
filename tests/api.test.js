@@ -147,7 +147,7 @@ test("paired sessions require state, verified consent and the device secret; dis
   const fakeGoogle = {
     authorize: state => "https://accounts.example.org/auth?state=" + state,
     exchange: async (_, __, recolor) => ({ refresh: recolor ? "write-refresh" : "refresh", subject: "owner-id" }),
-    calendars: async () => [{ id: "primary", accessRole: "owner" }, { id: "shared", accessRole: "reader" }],
+    calendars: async () => [{ id: "primary", accessRole: "owner", primary: true, backgroundColor: "#111111" }, { id: "shared", accessRole: "reader", selected: false }],
     colors: async () => ({}),
     labelList: async () => [label],
     recolor: async (refresh, calendarId, eventId, labelId, etag) => {
@@ -226,6 +226,12 @@ test("paired sessions require state, verified consent and the device secret; dis
   assert.equal(await status("/api/session", { headers: tailnet, origin: "https://wrong.example.org" }), 403);
   assert.equal(await status("/api/events?" + query, { headers: tailnet }), 200);
   assert.equal(await status("/api/event-color", { headers: tailnet, body: colorRequest }), 200);
+  const widget = "/api/widget?" + new URLSearchParams({ start: "2026-03-02T05:00:00.000Z", end: "2026-03-09T04:00:00.000Z" });
+  const bare = headers => fetch(root + widget, { headers });
+  assert.deepEqual(await (await bare(tailnet)).json(), { events: [{ color: "#111111" }] });
+  assert.equal((await bare()).status, 403);
+  assert.equal((await bare({ ...tailnet, Origin: "https://wrong.example.org" })).status, 403);
+  assert.equal((await fetch(root + "/api/calendars", { headers: tailnet })).status, 403);
   partialFailure = true;
   assert.equal((await call("/api/events?" + query, { token })).status, 500);
   assert.equal((await call("/auth/logout", { token, body: {} })).status, 200);

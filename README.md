@@ -14,7 +14,11 @@ Tap an event on a calendar you own, then tap one of that calendar’s saved labe
 
 ## Widget
 
-`widget/` holds **gcal Today**, a Home Screen and Lock Screen widget that runs in the Claude app. It shows what is left of today, then the days ahead, with gcal's title times and tints. It reads the primary calendar through Claude's Google Calendar connector and does not use the mini. The connector returns no custom label or calendar colors, so events without a standard Google color take the widget's **Default color** setting.
+`widget/` holds **gcal Today**, a Home Screen and Lock Screen widget that runs in the Claude app. It shows what is left of today, then the days ahead, with gcal's title times and tints. It reads `/api/widget` on the mini, so it has the app's label and calendar colors, and needs Tailscale to refresh. It shows the calendars that are checked in Google Calendar, since the app's own choices stay on each device. Claude widgets can only reach port 443, so the mini also serves the API at `/gcal`:
+
+```sh
+tailscale serve --bg --https=443 --set-path=/gcal http://127.0.0.1:8795
+```
 
 The widget runtime takes one file with no imports, so `widget.js` copies rules from `calendar-model.js`. `tests/widget.test.js` checks that they agree. This directory is the source. To publish a change, ask Claude to update the gcal Today widget from it. GitHub Pages does not serve these files.
 

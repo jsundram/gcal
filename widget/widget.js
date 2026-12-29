@@ -1,14 +1,10 @@
 // gcal's day view, from today on: what has ended drops off, and the days ahead fill the room that is left.
 // Title times, birthdays, strikes and tints follow calendar-model.js, calendar-view.js and styles.css in jsundram/gcal; tests/widget.test.js there holds the two together.
-const DAY = 86400000, HOUR = 3600000, EVERY = 30, DAYS = 7, KEEP = 33;
+const API = "https://mini.tail8b0808.ts.net/gcal/api/widget?", DAY = 86400000, HOUR = 3600000, EVERY = 30, DAYS = 7, KEEP = 33;
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" }, LEFT = { maxWidth: "infinity", frameAlign: "leading" }, P = { privacy: true };
 const paper = { light: "#FAF9F6", dark: "#1B1E20" }, ink = { light: "#202629", dark: "#EFF2EF" }, muted = { light: "#5B666B", dark: "#ADB7B8" };
 const band = { light: "#EDEFEB", dark: "#252A2B" }, accent = { light: "#255B87", dark: "#A4C8E9" };
 
-// Google's 11 event colors. The connector sends no custom label and no calendar color: such events take the setting's.
-const EVENT = [, "#A4BDFC", "#7AE7BF", "#DBADFF", "#FF887C", "#FBD75B", "#FFB878", "#46D6DB", "#E1E1E1", "#5484ED", "#51B749", "#DC2127"];
-const CALENDAR = { Blue: "#396B94", Purple: "#7753AE", Red: "#AE463B", Green: "#387663", Orange: "#B8651B", Gray: "#647786" };
-const settingsOf = ctx => ctx.settings ?? Object.fromEntries(Object.entries(widget.settings).map(([key, s]) => [key, s.default]));
 const mix = (a, b, k) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
 const toInk = (c, light, dark) => ({ light: mix(c, ink.light, light), dark: mix(c, ink.dark, dark) });
 const onPaper = (c, k) => ({ light: mix(paper.light, c, k), dark: mix(paper.dark, c, k) });
@@ -52,20 +48,19 @@ const safe = u => (/^https:\/\/www\.google\.com\/calendar\/event\?[\w=&%./+-]+$/
 
 // One event as shown: d first day, u day after the last, a and b its times in ms (none for all day).
 const normalize = e => {
-  const self = e?.attendees?.find?.(p => p?.self), isDate = !!e?.start?.date, from = Date.parse(e?.start?.dateTime), to = Date.parse(e?.end?.dateTime);
-  if (!isDate && !(from > 0) || e.status === "cancelled" || self?.responseStatus === "declined") return null;
+  const isDate = !!e?.start?.date, from = Date.parse(e?.start?.dateTime), to = Date.parse(e?.end?.dateTime);
+  if (!isDate && !(from > 0) || e.status === "cancelled" || e.reply === "declined") return null;
   const raw = String(e.summary ?? "").trim() || "(Untitled event)", struck = /^~~([\s\S]+?)~~$/.exec(raw), plain = struck?.[1] ?? raw;
   const d = isDate ? dateDay(e.start.date) : dayOf(from), until = isDate && e.end?.date ? dateDay(e.end.date) : d + 1, clock = new Date(from);
   const parsed = !isDate || until === d + 1 ? parseTimePrefix(plain, isDate ? undefined : clock.getHours() * 60 + clock.getMinutes()) : null;
-  const base = { d, x: !!struck, q: e.status === "tentative" || self?.responseStatus === "tentative" || !!parsed?.tentative, c: +e.colorId || 0, l: String(e.location ?? "").split(/[\n,]/)[0].slice(0, 60), h: safe(e.htmlLink) };
+  const base = { d, x: !!struck, q: e.status === "tentative" || e.reply === "tentative" || !!parsed?.tentative, c: /^#[\da-f]{6}$/i.test(e.color) ? e.color : "#647786", l: String(e.location ?? "").split(/[\n,]/)[0].slice(0, 60), h: safe(e.link) };
   const name = isDate && birthdayName(plain), t = (parsed ? parsed.title || "(Untitled event)" : name ? name + " 🧁" : plain).replace(/~~([\s\S]+?)~~/g, "$1").replace(/\s+/g, " ").slice(0, 120);
   if (isDate && !parsed) return { ...base, t, u: Math.max(until, d + 1) };
   const a = parsed ? atClock(d, parsed.minutes) : from, b = parsed?.endMinutes != null ? atClock(d, parsed.endMinutes) : to > from ? a + to - from : a;
   return { ...base, t, a, b, u: Math.max(dayOf(Math.max(a, b - 1)), d) + 1 };
 };
-const rowsOf = ({ data: d }) => {
-  if (d?.timeZone && d.events === undefined && !d.nextPageToken) return [];
-  if (!Array.isArray(d?.events)) throw new Error("list_events gave another shape");
+const rowsOf = d => {
+  if (!Array.isArray(d?.events)) throw new Error("the mini gave another shape");
   const seen = new Set();
   return d.events.map(normalize).filter(e => e && !(e.t.endsWith("🧁") && (seen.has(e.d + e.t) || !seen.add(e.d + e.t))));
 };
@@ -90,27 +85,26 @@ const lasts = e => { const m = Math.round((e.b - e.a) / 60000); return [m >= 60 
 
 // Small and medium are the week's dense cards, the larger sizes the day view's rows, which also take a tap.
 const PAD = 20 - EDGE, GAP = 2, HEAD = 18, DENSE = { font: 13, line: 16, min: 18, pad: 2, per: 7.4 }, ROOMY = { font: 15, line: 19, min: 32, pad: 6, per: 9 };
-// The rows of one page. A day's name goes with its first event. Titles come whole, in 2 lines if need be, before one more event does; spare lines go to longer titles, then to where the first one is.
+// The rows of one page. A day's name goes with its first event. Titles come whole before one more event does; a spare line says where the first one is.
 const fit = (ctx, items, width, room, k) => {
   const size = r => (r.head ? HEAD + GAP : 0) + Math.max(k.min, r.lines * k.line + (r.note ? LINE : 0) + k.pad), wide = Math.max(0, ...items.map(it => timeWidth(timeOf(it.e, ctx), k.font)));
   const rows = items.map(it => {
     const e = it.e, note = k === ROOMY ? e.l : "", span = k === ROOMY && e.a != null ? lasts(e) : "";
     return { ...it, note, span, need: linesOf(e.t, width - PAD - 4 - (e.a == null ? 0 : wide) - (span ? 8 * span.length + 6 : 0), k.per) };
-  }).map(r => ({ ...r, lines: Math.min(r.need, 2) }));
+  }).map(r => ({ ...r, lines: Math.min(r.need, 4) }));
   let used = -GAP, n = 0;
   for (; n < rows.length; n++) {
-    const r = rows[n], left = room - used - GAP;
-    if (size(r) > left) { const one = { ...r, lines: 1 }; if (size(one) > left) break; rows[n] = one; }
-    used += size(rows[n]) + GAP;
+    const more = size(rows[n]) + GAP;
+    if (used + more > room) break;
+    used += more;
   }
-  for (const r of rows.slice(0, n)) while (r.lines < Math.min(r.need, 4)) { const more = { ...r, lines: r.lines + 1 }, d = size(more) - size(r); if (used + d > room) break; r.lines++; used += d; }
   const soon = rows.slice(0, n).find(r => r.e.a != null);
   if (soon?.e.l && !soon.note && used + LINE <= room) { soon.note = soon.e.l; used += LINE; }
   // A time that did not make the page does not widen its column.
   return n && n < rows.length ? { ...fit(ctx, items.slice(0, n), width, room, k), n } : { rows: rows.slice(0, n).map(r => ({ ...r, h: size(r) - (r.head ? HEAD + GAP : 0) })), n, wide };
 };
 const strip = (ctx, { e, h, lines, note, span }, wide, k) => {
-  const c = EVENT[e.c] ?? CALENDAR[settingsOf(ctx).option] ?? CALENDAR.Blue, on = e.a != null && e.a <= ctx.now, whole = e.a == null, label = toInk(c, 0.83, 0.72), o = { font: k.font, height: k.line };
+  const c = e.c, on = e.a != null && e.a <= ctx.now, whole = e.a == null, label = toInk(c, 0.83, 0.72), o = { font: k.font, height: k.line };
   const row = HStack({ align: "top", spacing: 0, height: h, background: whole ? band : onPaper(c, on ? 0.5 : 0.32), opacity: e.x ? 0.6 : 1, cornerRadius: 3, ...LEFT },
     Rectangle({ width: 4, height: h, fill: toInk(c, 0.34, 0.23), ...P }),
     HStack({ align: "top", spacing: 0, padding: { top: (h - lines * k.line - (note ? LINE : 0)) / 2, leading: PAD - 4, trailing: 4 }, ...LEFT },
@@ -129,14 +123,15 @@ const when = (ctx, { e, day, today }) => [day > today && say(day, ctx.locale, { 
 
 widget = {
   layout: 2,
-  settings: { option: { title: "Default color", type: "list", choices: Object.keys(CALENDAR), default: "Blue" } },
   initialState: { events: [], at: 0 },
   refreshMinutes: EVERY,
   leftOut: { small: ["refresh"] },
   async load(ctx) {
-    const today = dayOf(ctx.now), midnight = day => new Date(day * DAY).toISOString().slice(0, 19);
-    const r = await connector.call("list_events", { startTime: midnight(today), endTime: midnight(today + DAYS), orderBy: "startTime", pageSize: 50 });
-    Object.assign(ctx.state, { events: rowsOf(r).filter(e => ends(e) > ctx.now).slice(0, KEEP), at: ctx.now });
+    const today = dayOf(ctx.now), from = e => e.a ?? atClock(e.d), iso = day => new Date(atClock(day)).toISOString();
+    const r = await fetch(API + "start=" + iso(today) + "&end=" + iso(today + DAYS));
+    if (!r.ok) throw new Error("HTTP " + r.status + " for the week: " + (await r.text()).slice(0, 200));
+    const events = rowsOf(await r.json()).filter(e => ends(e) > ctx.now && e.d < today + DAYS).sort((a, b) => from(a) - from(b));
+    Object.assign(ctx.state, { events: events.slice(0, KEEP), at: ctx.now });
   },
   timeline(ctx) {
     const soon = ctx.state.events.flatMap(e => (e.a == null ? [] : [e.a, ends(e)])).filter(at => at > ctx.now && at < ctx.now + DAY);
@@ -150,7 +145,7 @@ widget = {
     const corner = f === "small" ? null : VStack({ padding: { top: EDGE, trailing: EDGE } }, refresh);
     if (!s.at || !s.events.length) return ZStack({ ...root, align: "topTrailing" },
       VStack({ align: "leading", spacing: 4, padding: 20, ...FULL, frameAlign: "leading" }, t(dayName(ctx, dayOf(ctx.now)), { font: 15, weight: "bold", color: accent }), Spacer(),
-        t(s.at ? "All clear" : ctx.loadError ? "No calendar now" : "Loading", { font: 17, minScale: 0.8 }), t(s.at ? "Next 7 days" : "Google Calendar", { weight: "regular", color: muted })), corner);
+        t(s.at ? "All clear" : ctx.loadError ? "Can't reach mini" : "Loading", { font: 17, minScale: 0.8 }), t(s.at ? "Next 7 days" : ctx.loadError ? "Check Tailscale" : "Calendar", { weight: "regular", color: muted })), corner);
     // Each page is packed here and is 1 row of the List, whose arrows turn it: the host alone would give each event the height of the tallest.
     const cols = { medium: 2, extraWide: 2 }[f] ?? 1, k = ["small", "medium"].includes(f) ? DENSE : ROOMY, lean = f === "medium" ? 8 : 0, w = (W - EDGE * (cols + 1)) / cols, room = H - 2 * EDGE - 34, views = [], days = agenda(s.events, ctx.now);
     let items = days.flatMap(({ day, list }) => list.map((e, j) => ({ e, day, n: list.length, head: !j })));
@@ -158,7 +153,7 @@ widget = {
       items = items.map((it, i) => (i ? it : { ...it, head: true })).map(it => (it.day === day ? { ...it, head: false } : it));
       const { rows, n, wide } = fit(ctx, items, width, room, k);
       items = items.slice(n);
-      return VStack({ align: "leading", spacing: GAP, width, height: room, frameAlign: "topLeading" }, rows.map(it => line(ctx, it, wide, k)));
+      return VStack({ align: "leading", spacing: GAP, maxWidth: "infinity", height: room, frameAlign: "topLeading" }, rows.map(it => line(ctx, it, wide, k)));
     };
     for (let i = 0; i < cols && (!i || items.length); i++) {
       const last = i === cols - 1, width = w + (last ? lean : -lean), day = i ? items[0].day : days[0].day, head = { day, n: items.filter(p => p.day === day).length };

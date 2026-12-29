@@ -15,6 +15,6 @@
 
 ## Operations
 
-- The public frontend is at https://jsundram.github.io/gcal/. The private API runs on `mini.local` under the `com.jsundram.gcal` LaunchAgent, with Tailscale HTTPS on port 9443. Server changes require a separate mini deploy. See `README.md` and `deploy/install-mini.sh`. Preserve the current OAuth configuration and credentials.
+- The public frontend is at https://jsundram.github.io/gcal/. The private API runs on `mini.local` under the `com.jsundram.gcal` LaunchAgent, with Tailscale HTTPS on port 9443. Server changes require a separate mini deploy, and so do changes to `calendar-model.js`, which the server imports. See `README.md` and `deploy/install-mini.sh`. Preserve the current OAuth configuration and credentials.
 - Check the working tree before staging. Keep real calendar data, backup ZIPs, and OAuth secrets out of the public repo. A verified pre-edit Google Calendar snapshot is in the owner's local Downloads under `gcal-backup-*.zip`.
 - Batch foreseeable permission requests at the start of the task. Prefer aggregate, read-only checks when diagnosing live calendar behavior.

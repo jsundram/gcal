@@ -28,7 +28,7 @@ fi
 
 install -d -m 700 "$support" "$support/server"
 install -d "$HOME/Library/LaunchAgents"
-install -m 600 package.json "$support/package.json"
+install -m 600 package.json calendar-model.js "$support"
 install -m 600 server/{server,google}.js "$support/server"
 if [[ ! -e "$support/gcal.env" ]]; then
   install -m 600 deploy/gcal.env.example "$support/gcal.env"
