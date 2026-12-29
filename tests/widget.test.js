@@ -109,11 +109,11 @@ test("a trip under way is only an initial, and only today", () => {
 });
 
 test("an event stands lower the later it is, and a full day still fits", () => {
-  const { spread, rowsOf } = load(), place = (hours, h = 40) => { let y = 0; return spread(rowsOf({ events: hours.map(hour => timed("At " + hour, hour, hour + 1)) }).map(e => ({ e, h })), 108).map(r => { const top = y + r.before; y = top + h + 2; return top; }); };
+  const { spread, rowsOf } = load(), place = (hours, h = 40) => { let y = 0; return spread(rowsOf({ events: hours.map(hour => timed("At " + hour, hour, hour + 1)) }).map(e => ({ e, h })), 108).map(r => { const top = y + r.before; y = top + h + 4; return top; }); };
   assert.deepEqual(plain([place([7]), place([15]), place([22])]), [[0], [34], [68]]);
   assert.deepEqual(plain(place([9, 18])), [5, 49]);
-  assert.deepEqual(plain(place([20, 21])), [26, 68]);
-  assert.ok(place([9, 10, 11], 34).at(-1) + 34 <= 108);
+  assert.deepEqual(plain(place([20, 21])), [24, 68]);
+  assert.ok(place([9, 10, 11], 32).at(-1) + 32 <= 108);
 });
 
 test("the small widget reaches all 24 colors", () => {

@@ -5,9 +5,15 @@ const FULL = { maxWidth: "infinity", maxHeight: "infinity" }, LEFT = { maxWidth:
 const paper = { light: "#FAF9F6", dark: "#1B1E20" }, ink = { light: "#202629", dark: "#EFF2EF" }, muted = { light: "#5B666B", dark: "#ADB7B8" };
 const accent = { light: "#255B87", dark: "#A4C8E9" };
 
-// The app tints events at 32%. At a glance on a Home Screen that reads as gray, so here a label shows its own color, with the ink that stands out more.
 const lum = c => [1, 3, 5].reduce((n, i, j) => { const v = parseInt(c.slice(i, i + 2), 16) / 255; return n + [0.2126, 0.7152, 0.0722][j] * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
 const inkOn = c => (lum(c) > 0.19 ? "#14181A" : "#FFFFFF");
+const mix = (a, b, k) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
+// The app's flat 32% tint looks gray on a Home Screen. So here a label's color washes in from the left, as strong as the words on it allow.
+const most = (base, c, from, fits) => { let k = from; while (k > 0.3 && !fits(lum(mix(base, c, k)))) k -= 0.03; return mix(base, c, k); };
+const washes = {};
+// In dark mode the color darkens toward black, not toward the paper's gray, which would turn gold to olive.
+const wash = c => washes[c] ??= { linear: [{ light: most(paper.light, c, 0.66, l => l > 0.3), dark: most("#000000", c, 0.84, l => l < 0.16) }, { light: mix(paper.light, c, 0.18), dark: mix(paper.dark, c, 0.18) }], from: "leading", to: "trailing" };
+const quiet = { light: "#49545A", dark: "#D0D7D6" };
 
 const clockPrefix = /^(\d{1,2})(?:(:)(\d{2})|(\d{2}))?(\s*\?)?(?:\s*([ap])\.?\s*m\.?)?(\s*\?)?(?=\s|$|[:–—,-])/i;
 const readClock = text => {
@@ -88,7 +94,7 @@ const timeWidth = (s, font) => (s && [...s].reduce((n, c) => n + (c === ":" ? 5 
 const lasts = e => { const m = Math.round((e.b - e.a) / 60000); return [m >= 60 && Math.floor(m / 60) + "h", m % 60 && m % 60 + "m"].filter(Boolean).join(" "); };
 
 // How a page can draw its events, best first: with time and place below the name, with the time, or on 1 line. All events of a page look alike, so that size says nothing by accident.
-const PAD = 20 - EDGE, GAP = 2, AIR = [14, 10, 6, 4], TIGHT = [16, 12, 8, 4, 2];
+const PAD = 20 - EDGE, GAP = 4, AIR = [14, 10, 6, 4], TIGHT = [16, 12, 8, 4, 2];
 const looks = (big, small) => [{ ...big, sub: true, place: true, pads: AIR }, { ...big, sub: true, pads: AIR }, { ...small, sub: true, pads: AIR }, { ...small, pads: TIGHT }];
 const DENSE = { font: 13, line: 16, up: { font: 17, line: 21 }, looks: looks({ font: 15, line: 19 }, { font: 13, line: 16 }) }, ROOMY = { font: 15, line: 19, up: { font: 20, line: 25 }, looks: looks({ font: 17, line: 21 }, { font: 15, line: 19 }) };
 const fit = (ctx, events, width, room, k) => {
@@ -114,18 +120,19 @@ const spread = (rows, room) => {
     return { ...r, before };
   });
 };
-// Every event is drawn alike: a bar in its label's color, its name, and quieter the rest.
+// Every event is drawn alike: a wash and a bar in its label's color, its name, and quieter the rest.
 const strip = (ctx, { e, k, h, lines, sub, place, tall }, wide) => {
-  const on = e.a != null && !e.x && e.a <= ctx.now, top = (h - tall) / 2, end = isLong(e) ? say(e.u - 1, ctx.locale, { weekday: "short" }) : clockOf(e.b, ctx);
+  const on = e.a != null && !e.x && e.a <= ctx.now, end = isLong(e) ? say(e.u - 1, ctx.locale, { weekday: "short" }) : clockOf(e.b, ctx);
   const when = e.a == null ? (isLong(e) ? "to " + end : "All day") : on ? "Now" + (e.b > e.a ? " until " + end : "") : [timeOf(e, ctx), isLong(e) ? "to " + end : lasts(e)].filter(Boolean).join(" · ");
-  const small = (s, color = muted) => t(s, { ...P, weight: "regular", color, height: LINE, ...LEFT });
-  return HStack({ align: "top", spacing: 5, height: h, padding: { leading: PAD - 8 }, ...LEFT },
-    VStack({ padding: { top } }, Capsule({ width: 3, height: tall, fill: e.c, ...P })),
-    HStack({ align: "top", spacing: 0, padding: { top, trailing: 8 }, ...LEFT },
-      sub || e.a == null ? null : t(timeOf(e, ctx), { font: k.font, height: k.line, weight: "regular", color: on ? accent : muted, width: wide, frameAlign: "leading", monospacedDigit: true }),
+  const small = (s, now) => t(s, { ...P, weight: now ? "semibold" : "regular", color: now ? ink : quiet, height: LINE, ...LEFT });
+  // The words stand in the middle, so a name that needs a line less than reckoned leaves no hole.
+  return HStack({ align: "center", spacing: 5, height: h, padding: { leading: PAD - 8 }, background: wash(e.c), cornerRadius: 8, ...LEFT },
+    Capsule({ width: 3, height: h - 2 * Math.min(6, (h - tall) / 2), fill: e.c, ...P }),
+    HStack({ align: "top", spacing: 0, padding: { trailing: 8 }, ...LEFT },
+      sub || e.a == null ? null : t(timeOf(e, ctx), { font: k.font, height: k.line, weight: on ? "semibold" : "regular", color: on ? ink : quiet, width: wide, frameAlign: "leading", monospacedDigit: true }),
       VStack({ align: "leading", spacing: 0, ...LEFT },
-        t(e.t, { ...P, font: k.font, weight: "medium", strikethrough: e.x, height: lines * k.line, lineLimit: lines, textAlign: "leading", color: e.x ? muted : ink, maxWidth: "infinity", frameAlign: "topLeading" }),
-        sub ? small(when, on ? accent : muted) : null,
+        t(e.t, { ...P, font: k.font, weight: "medium", strikethrough: e.x, lineLimit: lines, textAlign: "leading", color: e.x ? quiet : ink, ...LEFT }),
+        sub ? small(when, on) : null,
         place ? small(place) : null)));
 };
 const dayName = (ctx, day, long) => (long ? say(day, ctx.locale, { weekday: "long", month: "short", day: "numeric" }) : say(day, ctx.locale, { weekday: "short" }) + " " + say(day, ctx.locale, { day: "numeric" }));
