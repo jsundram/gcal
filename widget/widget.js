@@ -127,9 +127,9 @@ const strip = (ctx, { e, h, lines, note, span, up, to, font, step: line }, wide)
 };
 const dayName = (ctx, day, long) => (long ? say(day, ctx.locale, { weekday: "long", month: "short", day: "numeric" }) : say(day, ctx.locale, { weekday: "short" }) + " " + say(day, ctx.locale, { day: "numeric" }));
 // The date of the page leads, as large as the line of the arrows lets it.
-const pageName = (ctx, { day, list, more, away }) => {
+const pageName = (ctx, { day, list, more }) => {
   const today = dayOf(ctx.now), small = ["small", "medium"].includes(ctx.family), n = list.length;
-  const about = more ? "More" : day === today ? (n ? n + " left" : away ? say(day, ctx.locale, { month: "short" }) : "Clear") : small ? say(day, ctx.locale, { month: "short" }) : (day === today + 1 ? "Tomorrow" : say(day, ctx.locale, { month: "long" })) + " · " + n + (n > 1 ? " events" : " event");
+  const about = more ? "More" : day === today ? (n ? n + " left" : "Clear") : small ? say(day, ctx.locale, { month: "short" }) : (day === today + 1 ? "Tomorrow" : say(day, ctx.locale, { month: "long" })) + " · " + n + (n > 1 ? " events" : " event");
   return [t(say(day, ctx.locale, { day: "numeric" }), { font: 28, weight: "light", fixedSize: true }),
     VStack({ align: "leading", spacing: 0, ...LEFT }, t(say(day, ctx.locale, { weekday: small ? "short" : "long" }), { color: day === today ? accent : ink, height: LINE, minScale: 0.8, ...LEFT }), t(about, { weight: "regular", color: muted, height: LINE, minScale: 0.8, ...LEFT }))];
 };
@@ -250,23 +250,25 @@ widget = {
     };
     // The airiest rows that hold everything, all with the same air. With none, what is next gives up its size too.
     const best = items => { for (const pad of k.pads) for (const widths of columns) { const page = pack(items, widths, pad); if (!page.rest.length) return { ...page, pad }; } };
-    // Each page is one day. What is next leads it. What began days ago is no news: it takes the lines that the day's own events leave, or else a page at the end.
-    const isLong = e => e.u - e.d > 1 && (e.a == null || e.b - e.a >= 0.75 * DAY), shown = new Set(), pages = [];
-    const until = (e, day) => (e.u - 1 > day ? "to " + say(e.u - 1, ctx.locale, { weekday: "short" }) : e.a == null ? "ends" : "to " + clockOf(e.b, ctx));
-    const add = ({ day, list, more }, long) => {
-      const up = more ? null : list.find(e => e.a != null && !e.x && !isLong(e)) ?? list.find(e => e.a != null && !e.x), extra = long.map(e => ({ e, to: until(e, day) }));
-      let rest = more ? extra : [...(up ? [up] : []), ...list.filter(e => e !== up)].map(e => ({ e, up: e === up }));
-      const own = best(rest), all = !more && extra.length && best([...rest, ...extra]), roomy = all && (!rest.length || all.pad >= own?.pad || all.pad >= 8);
-      if (roomy) long.forEach(e => shown.add(e));
-      if (roomy || own) { pages.push({ day: { day, list, more, away: roomy }, views: (roomy ? all : own).views }); return; }
-      while (rest.length) { const full = pack(rest, columns.at(-1), k.pads.at(-1)), n = rest.length - full.rest.length; pages.push({ day: { day, list, more }, views: best(rest.slice(0, n)).views }); rest = full.rest; }
+    // Each page is one day. What is next leads it. What began days ago is no news: it stands on its first day, and after that on a page at the end.
+    const isLong = e => e.u - e.d > 1 && (e.a == null || e.b - e.a >= 0.75 * DAY), pages = [];
+    const until = e => (e.u - 1 > today ? "to " + say(e.u - 1, ctx.locale, { weekday: "short" }) : e.a == null ? "ends" : "to " + clockOf(e.b, ctx));
+    const add = (day, items) => {
+      let rest = items;
+      do {
+        const page = best(rest);
+        if (page) { pages.push({ day, views: page.views }); return; }
+        const full = pack(rest, columns.at(-1), k.pads.at(-1)), n = rest.length - full.rest.length;
+        pages.push({ day, views: best(rest.slice(0, n)).views });
+        rest = full.rest;
+      } while (rest.length);
     };
-    for (const { day, list } of agenda(s.events, ctx.now)) {
-      const own = list.filter(e => !isLong(e) || e.d === day);
-      if (own.length || day === today) add({ day, list: own }, s.events.filter(e => isLong(e) && e.d < day && day < e.u));
+    for (const { day, list: every } of agenda(s.events, ctx.now)) {
+      const list = every.filter(e => !isLong(e) || e.d === day), up = list.find(e => e.a != null && !e.x && !isLong(e)) ?? list.find(e => e.a != null && !e.x);
+      if (list.length || day === today) add({ day, list }, [...(up ? [up] : []), ...list.filter(e => e !== up)].map(e => ({ e, up: e === up })));
     }
-    const missed = s.events.filter(e => isLong(e) && e.d < today && today < e.u && !shown.has(e));
-    if (missed.length) add({ day: today, list: missed, more: true }, missed);
+    const away = s.events.filter(e => isLong(e) && e.d < today && ends(e) > ctx.now);
+    if (away.length) add({ day: today, list: away, more: true }, away.map(e => ({ e, to: until(e) })));
     const at = Math.min(s.page?.[f] ?? 0, pages.length - 1), { views, day } = pages[at];
     const turn = (by, icon, label) => Button({ action: by < 0 ? "earlier" : "later", hidden: !pages[at + by], width: 32, height: TOP, label }, Icon(icon, { font: 17, color: muted, label, width: 32, height: TOP }));
     const arrows = pages.length > 1 ? [turn(-1, "caret-left", "Earlier"), turn(1, "caret-right", "Later")] : null;

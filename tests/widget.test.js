@@ -97,16 +97,15 @@ test("each page is 1 day, today comes first, and the arrows reach every event", 
   }
 });
 
-test("a trip under way does not lead the day, shrink it or count in it", () => {
+test("a trip under way stays off the days and stands on the last page", () => {
   const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Capsule", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
   const { widget } = load(nodes), isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);
   const camp = { ...timed("Camp", 0, 0), start: { dateTime: at(15, 0, addDays(day, -1)) }, end: { dateTime: at(11, 0, addDays(day, 3)) } };
-  const show = events => texts(widget.render({ family: "small", width: 162, height: 162, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events: rowsOf({ events }), at: 1, labels: {}, open: {}, page: {} } }));
-  const busy = show([camp, timed("Call", 9, 10), timed("Lunch", 12, 13)]), weekday = new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(localDate(addDays(day, 3)));
-  assert.deepEqual(busy.slice(2), ["2 left", "Call", "9a · 1h", "12p", "Lunch", "Camp", "to " + weekday]);
-  assert.ok(!show([camp]).some(text => /Now|Clear|Nothing/.test(text)));
-  const full = [9, 11, 13, 15].map(hour => timed("Meeting " + hour, hour, hour + 1));
-  assert.ok(!show([camp, ...full]).includes("Camp"));
+  const show = (events, page = 0) => texts(widget.render({ family: "small", width: 162, height: 162, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events: rowsOf({ events }), at: 1, labels: {}, open: {}, page: { small: page } } }));
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(localDate(addDays(day, 3)));
+  assert.deepEqual(show([camp, timed("Call", 9, 10), timed("Lunch", 12, 13)]).slice(2), ["2 left", "Call", "9a · 1h", "12p", "Lunch"]);
+  assert.deepEqual(show([camp]).slice(2), ["Clear", "Nothing left today"]);
+  assert.deepEqual(show([camp, timed("Call", 9, 10)], 1).slice(2), ["More", "Camp", "to " + weekday]);
 });
 
 test("the small widget reaches all 24 colors", () => {
