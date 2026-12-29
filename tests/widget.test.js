@@ -71,35 +71,42 @@ test("recoloring patches the open event and reloads a stale one", async () => {
   await assert.rejects(actions.paint(ctx, { label: "m" }), /HTTP 403/);
 });
 
-test("each page's date is its day's, every event is under its own day, and the arrows reach them all", () => {
+test("each page is 1 day, today comes first, and the arrows reach every event", () => {
   const names = ["VStack", "HStack", "ZStack", "Rectangle", "Capsule", "Icon", "Button", "Spacer", "Text"];
   const nodes = Object.fromEntries(names.map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
   const { widget } = load(nodes);
-  const isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [args[0]] : args.filter(isNode).flatMap(texts);
+  const isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);
   const buttons = node => [...(node.type === "Button" ? [node.args[0]] : []), ...node.args.filter(isNode).flatMap(buttons)];
   const on = (offset, title, from, to) => ({ ...timed(title, 0, 0), start: { dateTime: at(from, 0, addDays(day, offset)) }, end: { dateTime: at(to, 0, addDays(day, offset)) } });
-  const events = [dated("Away", 3, { start: { date: addDays(day, -2) }, end: { date: addDays(day, 2) } }), dated("Holiday"), on(0, "Now or never", 14, 16), on(0, "Supper", 19, 20),
-    on(1, "Studio", 9, 10), on(1, "Lunch with the whole string section", 12, 13), on(1, "Schumann and Mozart concert", 14, 15), on(1, "Rehearsal", 19, 20), on(2, "Dentist", 9, 10), on(3, "Trio", 18, 20)];
-  const label = offset => { const d = localDate(addDays(day, offset)); return new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(d) + " " + d.getDate(); };
-  const own = { Holiday: 0, "Now or never": 0, Supper: 0, Studio: 1, "Lunch with the whole string section": 1, "Schumann and Mozart concert": 1, Rehearsal: 1, Dentist: 2, Trio: 3 };
-  for (const [now, first] of [[13, 0], [23, 1]]) for (const [family, width, height] of [["small", 162, 162], ["medium", 342, 162], ["large", 342, 358]]) {
-    const list = rowsOf({ events: now < 20 ? events : events.filter(e => !(e.summary in own) || own[e.summary]) });
-    const ctx = { family, width, height, now: +new Date(at(now)), locale: "en-US", units: { hours: 12 }, state: { events: list, at: 1, labels: {}, open: {}, page: {} } }, seen = new Set();
+  const away = dated("Away", 3, { start: { date: addDays(day, -2) }, end: { date: addDays(day, 2) } });
+  const today = [dated("Holiday"), on(0, "Now or never", 14, 16), on(0, "Supper", 19, 20)];
+  const ahead = [on(1, "Studio", 9, 10), on(1, "Lunch with the whole string section", 12, 13), on(1, "Schumann and Mozart concert", 14, 15), on(1, "Rehearsal", 19, 20), on(1, "Late call", 21, 22), on(2, "Dentist", 9, 10), on(3, "Trio", 18, 20)];
+  const own = { ...Object.fromEntries(today.map(e => [e.summary, 0])), Studio: 1, "Lunch with the whole string section": 1, "Schumann and Mozart concert": 1, Rehearsal: 1, "Late call": 1, Dentist: 2, Trio: 3 };
+  for (const [now, events] of [[13, [away, ...today, ...ahead]], [23, ahead]]) for (const [family, width, height] of [["small", 162, 162], ["medium", 342, 162], ["large", 342, 358]]) {
+    const ctx = { family, width, height, now: +new Date(at(now)), locale: "en-US", units: { hours: 12 }, state: { events: rowsOf({ events }), at: 1, labels: {}, open: {}, page: {} } }, seen = new Set();
     for (let page = 0; page < 30; page++) {
       ctx.state.page = { [family]: page };
-      const tree = widget.render(ctx), shown = texts(tree).map(String), days = [0, 1, 2, 3].map(label), more = shown[2] === "More";
-      let under = [0, 1, 2, 3].find(n => String(localDate(addDays(day, n)).getDate()) === shown[0]);
-      if (!page) assert.equal(under, first, `${family} at ${now}`);
-      for (const text of shown.slice(3)) {
-        if (days.includes(text)) under = days.indexOf(text);
-        if (text in own) { if (!more) assert.equal(under, own[text], `${family} page ${page}: ${text}`); seen.add(text); }
-        if (text === "Away") seen.add(text);
-      }
+      const tree = widget.render(ctx), shown = texts(tree), offset = [0, 1, 2, 3].find(n => String(localDate(addDays(day, n)).getDate()) === shown[0]);
+      if (!page) assert.equal(offset, 0, `${family} at ${now}`);
+      if (!page) assert.equal(shown.includes("Nothing left today"), now > 20);
+      for (const text of shown.slice(3)) if (text in own || text === "Away") { seen.add(text); if (text !== "Away") assert.equal(offset, own[text], `${family} page ${page}: ${text}`); }
       const later = buttons(tree).find(b => b.action === "turn" && b.args.by === 1);
       if (!later || later.hidden) break;
     }
-    assert.deepEqual([...seen].sort(), list.map(e => e.t).sort(), family);
+    assert.deepEqual([...seen].sort(), events.map(e => e.summary).sort(), family);
   }
+});
+
+test("the small widget reaches all 24 colors", () => {
+  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
+  const { widget } = load(nodes), isNode = a => Array.isArray(a.args), buttons = node => [...(node.type === "Button" ? [node.args[0]] : []), ...node.args.filter(isNode).flatMap(buttons)];
+  const labels = { c: Array.from({ length: 24 }, (_, i) => ({ i: "l" + i, n: i < 4 ? "Name " + i : "", c: "#d2a8" + (16 + i) })) };
+  const events = rowsOf({ events: [timed("Later", 20, 21, { calendarId: "c", editable: true, labelId: "l1" })] });
+  const ctx = { family: "small", width: 162, height: 162, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events, at: 1, labels, open: { small: 0 }, page: {}, more: {} } };
+  const picks = () => buttons(widget.render(ctx)).filter(b => b.action === "paint").map(b => b.args.label);
+  assert.deepEqual(plain(picks().slice(0, 4)), ["l0", "l1", "l2", "l3"]);
+  const all = [0, 1].flatMap(n => { ctx.state.more = { small: n }; return picks(); });
+  assert.deepEqual(plain(all), labels.c.map(l => l.i));
 });
 
 test("birthdays shorten and copies merge", () => {
