@@ -89,13 +89,15 @@ const lasts = e => { const m = Math.round((e.b - e.a) / 60000); return [m >= 60 
 
 // How a page can draw its events, best first: with time and place below the name, with the time, or on 1 line. All events of a page look alike, and their height says how long they last.
 const PAD = 20 - EDGE, GAP = 2, SHRINK = 0.9, AIR = [4], TIGHT = [4, 2];
-const looks = (big, small) => [{ ...big, sub: true, place: true, pads: AIR }, { ...big, sub: true, pads: AIR }, { ...small, sub: true, pads: AIR }, { ...small, pads: TIGHT }];
+const looks = (big, small) => [{ ...big, sub: true, place: true, pads: AIR }, { ...big, sub: true, pads: AIR }, { ...small, sub: true, pads: AIR }, { ...small, pads: TIGHT },
+  // The day matters more than a whole name: before an event goes to another page, names shrink and lose lines.
+  { ...small, sub: true, pads: AIR, cap: 2 }, { ...small, pads: [2, 1], cap: 2 }, { ...small, pads: [2, 1], cap: 1 }];
 const DENSE = { font: 13, line: 16, up: { font: 17, line: 21 }, looks: looks({ font: 15, line: 19 }, { font: 13, line: 16 }) }, ROOMY = { font: 15, line: 19, up: { font: 20, line: 25 }, looks: looks({ font: 17, line: 21 }, { font: 15, line: 19 }) };
 const fit = (ctx, events, width, room, k) => {
   const wide = k.sub ? 0 : Math.max(0, ...events.map(e => timeWidth(timeOf(e, ctx), k.font)));
   const rows = events.map(e => {
     // The letters are reckoned a little wide, and the name can shrink by as much.
-    const lines = Math.min(linesOf(e.t, (width - PAD - 8 - (e.a == null ? 0 : wide)) / SHRINK, k.font), 4), sub = k.sub && (e.a != null || isLong(e)), place = k.place && e.l;
+    const lines = Math.min(linesOf(e.t, (width - PAD - 8 - (e.a == null ? 0 : wide)) / (k.cap ? 0.75 : SHRINK), k.font), k.cap ?? 4), sub = k.sub && (e.a != null || isLong(e)), place = k.place && e.l;
     const span = e.a == null || isLong(e) ? 0 : e.b - e.a;
     return { e, k, lines, sub, place, span, width, h: (lines * k.line + (sub ? LINE : 0) + (place ? LINE : 0) + k.pad) };
   });
@@ -133,7 +135,7 @@ const strip = (ctx, { e, k, h, lines, sub, place, width }, wide) => {
     HStack({ align: "top", spacing: 0, padding: { leading: PAD, trailing: 8 }, width, frameAlign: "leading" },
       sub || e.a == null ? null : t(timeOf(e, ctx), { font: k.font, height: k.line, weight: on ? "semibold" : "regular", color, width: wide, frameAlign: "leading", monospacedDigit: true }),
       VStack({ align: "leading", spacing: 0, ...LEFT },
-        t(e.t, { ...P, font: k.font, weight: "semibold", strikethrough: e.x, lineLimit: lines, minScale: SHRINK, textAlign: "leading", color, ...LEFT }),
+        t(e.t, { ...P, font: k.font, weight: "semibold", strikethrough: e.x, lineLimit: lines, minScale: k.cap ? 0.75 : SHRINK, textAlign: "leading", color, ...LEFT }),
         sub ? small(when, on) : null,
         place ? small(place) : null)));
 };

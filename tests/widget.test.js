@@ -127,6 +127,16 @@ test("a longer event is never shorter on the page, whatever the names", () => {
   assert.ok(allDay < short);
 });
 
+test("up to 5 events share the small widget's page, however long their names", () => {
+  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
+  const { widget } = load(nodes), isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);
+  for (const count of [2, 3, 4, 5]) {
+    const names = Array.from({ length: count }, (_, i) => `Event ${i} with a name that is far too long to fit on this small a page of the calendar`);
+    const tree = widget.render({ family: "small", width: 162, height: 162, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events: rowsOf({ events: names.map((name, i) => timed(name, 9 + 2 * i, 10 + 2 * i)) }), at: 1, labels: {}, open: {}, page: {} } });
+    assert.deepEqual(texts(tree).filter(text => text.startsWith("Event")), names);
+  }
+});
+
 test("a label's color shows exactly as the calendar gives it", () => {
   const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
   const { widget } = load(nodes), isNode = a => Array.isArray(a.args), fills = node => [...(node.type === "Rectangle" ? [node.args[0].fill] : []), ...node.args.filter(isNode).flatMap(fills)];
