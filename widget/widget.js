@@ -87,21 +87,30 @@ const timeOf = (e, ctx) => (e.a == null ? "" : e.a <= ctx.now ? "Now" : clockOf(
 const timeWidth = (s, font) => (s && [...s].reduce((n, c) => n + (c === ":" ? 5 : /[Nw]/.test(c) ? 11 : 8.6), 4) * font / 13);
 const lasts = e => { const m = Math.round((e.b - e.a) / 60000); return [m >= 60 && Math.floor(m / 60) + "h", m % 60 && m % 60 + "m"].filter(Boolean).join(" "); };
 
-// How a page can draw its events, best first: with time and place below the name, with the time, or on 1 line. All events of a page look alike, so that size says nothing by accident.
-const PAD = 20 - EDGE, GAP = 4, AIR = [14, 10, 6, 4], TIGHT = [16, 12, 8, 4, 2];
+// How a page can draw its events, best first: with time and place below the name, with the time, or on 1 line. All events of a page look alike, and their height says how long they last.
+const PAD = 20 - EDGE, GAP = 4, SHRINK = 0.9, AIR = [4], TIGHT = [4, 2];
 const looks = (big, small) => [{ ...big, sub: true, place: true, pads: AIR }, { ...big, sub: true, pads: AIR }, { ...small, sub: true, pads: AIR }, { ...small, pads: TIGHT }];
 const DENSE = { font: 13, line: 16, up: { font: 17, line: 21 }, looks: looks({ font: 15, line: 19 }, { font: 13, line: 16 }) }, ROOMY = { font: 15, line: 19, up: { font: 20, line: 25 }, looks: looks({ font: 17, line: 21 }, { font: 15, line: 19 }) };
 const fit = (ctx, events, width, room, k) => {
   const wide = k.sub ? 0 : Math.max(0, ...events.map(e => timeWidth(timeOf(e, ctx), k.font)));
   const rows = events.map(e => {
-    const lines = Math.min(linesOf(e.t, width - PAD - 8 - (e.a == null ? 0 : wide), k.font), 4), sub = k.sub && (e.a != null || isLong(e)), place = k.place && e.l;
-    const tall = lines * k.line + (sub ? LINE : 0) + (place ? LINE : 0);
-    return { e, k, lines, sub, place, tall, h: tall + k.pad };
+    // The letters are reckoned a little wide, and the name can shrink by as much.
+    const lines = Math.min(linesOf(e.t, (width - PAD - 8 - (e.a == null ? 0 : wide)) / SHRINK, k.font), 4), sub = k.sub && (e.a != null || isLong(e)), place = k.place && e.l;
+    const span = e.a == null || isLong(e) ? 0 : e.b - e.a;
+    return { e, k, lines, sub, place, span, width, h: (lines * k.line + (sub ? LINE : 0) + (place ? LINE : 0) + k.pad) };
   });
+  // An event starts from the height that its words need, but none stands taller than one that lasts longer.
+  for (const r of rows) if (r.span) r.h = Math.max(...rows.filter(o => o.span && o.span <= r.span).map(o => o.h));
   let used = -GAP, n = 0;
   while (n < rows.length && used + rows[n].h + GAP <= room) used += rows[n++].h + GAP;
   // A time that did not make the page does not widen its column.
   return n && n < rows.length ? { ...fit(ctx, events.slice(0, n), width, room, k), n } : { rows: rows.slice(0, n), n, wide };
+};
+// Then each grows with the time that it lasts, on a page 14 hours high, as far as there is room. One scale holds for all columns.
+const grow = (views, room) => {
+  const more = r => r.span / HOUR * room / 14, sum = (rows, f) => rows.reduce((n, r) => n + f(r), 0);
+  const scale = Math.min(1, ...views.map(({ rows }) => (room + GAP - sum(rows, r => r.h + GAP)) / (sum(rows, more) || 1)));
+  return views.map(v => ({ ...v, rows: v.rows.map(r => ({ ...r, h: r.h + Math.floor(more(r) * scale) })) }));
 };
 // The room that is left says when: 8 in the morning is the top of the page, 10 at night its foot. The order holds, and nothing falls off.
 const spread = (rows, room) => {
@@ -115,16 +124,16 @@ const spread = (rows, room) => {
   });
 };
 // Every event is drawn alike: a block of its label's color, its name, and lighter the rest.
-const strip = (ctx, { e, k, h, lines, sub, place }, wide) => {
+const strip = (ctx, { e, k, h, lines, sub, place, width }, wide) => {
   const on = e.a != null && !e.x && e.a <= ctx.now, end = isLong(e) ? say(e.u - 1, ctx.locale, { weekday: "short" }) : clockOf(e.b, ctx), color = inkOn(e.c);
   const when = e.a == null ? "to " + end : on ? "Now" + (e.b > e.a ? " until " + end : "") : [timeOf(e, ctx), isLong(e) ? "to " + end : lasts(e)].filter(Boolean).join(" · ");
   const small = (s, now) => t(s, { ...P, weight: now ? "semibold" : "regular", color, height: LINE, ...LEFT });
   // The words stand in the middle, so a name that needs a line less than reckoned leaves no hole.
   return HStack({ align: "center", spacing: 0, height: h, background: e.c, cornerRadius: 8, ...LEFT },
-    HStack({ align: "top", spacing: 0, padding: { leading: PAD, trailing: 8 }, ...LEFT },
+    HStack({ align: "top", spacing: 0, padding: { leading: PAD, trailing: 8 }, width, frameAlign: "leading" },
       sub || e.a == null ? null : t(timeOf(e, ctx), { font: k.font, height: k.line, weight: on ? "semibold" : "regular", color, width: wide, frameAlign: "leading", monospacedDigit: true }),
       VStack({ align: "leading", spacing: 0, ...LEFT },
-        t(e.t, { ...P, font: k.font, weight: "semibold", strikethrough: e.x, lineLimit: lines, textAlign: "leading", color, ...LEFT }),
+        t(e.t, { ...P, font: k.font, weight: "semibold", strikethrough: e.x, lineLimit: lines, minScale: SHRINK, textAlign: "leading", color, ...LEFT }),
         sub ? small(when, on) : null,
         place ? small(place) : null)));
 };
@@ -249,8 +258,8 @@ widget = {
     const k = ["small", "medium"].includes(f) ? DENSE : ROOMY, full = W - 2 * EDGE, half = (full - EDGE) / 2, room = H - 2 * EDGE - TOP - GAP, today = dayOf(ctx.now);
     const columns = f === "medium" || f === "extraWide" ? [[full], [half, half]] : [[full]];
     const pack = (events, widths, look) => {
-      const views = widths.map(width => { const { rows, n, wide } = fit(ctx, events, width, room, look); events = events.slice(n); return { width, rows: widths.length > 1 ? rows.map(r => ({ ...r, before: 0 })) : spread(rows, room), wide }; });
-      return { views, rest: events };
+      const views = widths.map(width => { const { rows, n, wide } = fit(ctx, events, width, room, look); events = events.slice(n); return { rows, wide, width }; });
+      return { views: grow(views, room).map(v => ({ ...v, rows: widths.length > 1 ? v.rows.map(r => ({ ...r, before: 0 })) : spread(v.rows, room) })), rest: events };
     };
     const best = events => { for (const look of k.looks) for (const pad of look.pads) for (const widths of columns) { const page = pack(events, widths, { ...look, pad }); if (!page.rest.length) return page; } };
     // Each page is one day. A day with little in it stays that way.

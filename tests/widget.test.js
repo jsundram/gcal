@@ -6,7 +6,7 @@ import { addDays, compactTime, dateKey, localDate, normalize, parseTimePrefix } 
 
 // The widget runtime takes 1 file with no imports, so widget.js copies the model's rules. These tests hold the copies to the originals.
 const source = readFileSync(new URL("../widget/widget.js", import.meta.url), "utf8");
-const load = extra => vm.runInNewContext(`let widget;${source};({ widget, parseTimePrefix, rowsOf, agenda, timeOf, birthdayName, spread })`, { Intl, Date, ...extra });
+const load = extra => vm.runInNewContext(`let widget;${source};({ widget, parseTimePrefix, rowsOf, agenda, timeOf, birthdayName, spread, fit, grow, DENSE })`, { Intl, Date, ...extra });
 const { widget, parseTimePrefix: parse, rowsOf, agenda, timeOf, birthdayName } = load();
 const plain = value => JSON.parse(JSON.stringify(value));
 
@@ -114,6 +114,17 @@ test("an event stands lower the later it is, and a full day still fits", () => {
   assert.deepEqual(plain(place([9, 18])), [5, 49]);
   assert.deepEqual(plain(place([20, 21])), [24, 68]);
   assert.ok(place([9, 10, 11], 32).at(-1) + 32 <= 108);
+});
+
+test("a longer event is never shorter on the page, whatever the names", () => {
+  const { fit, grow, rowsOf, DENSE } = load(), ctx = { now: 0, units: { hours: 12 } };
+  const heights = (...events) => grow([fit(ctx, rowsOf({ events }), 146, 120, { ...DENSE.looks[2], pad: 4 })], 120)[0].rows.map(r => r.h);
+  const [prep, main] = heights(timed("Sextet Prep Sesh", 13, 15), timed("IEJ", 15, 21));
+  assert.ok(main > prep + 10 && main + prep + 4 <= 120, `${main} > ${prep}`);
+  const [wordy, long] = heights(timed("A name that needs more than a line", 9, 10), timed("Trio", 14, 17));
+  assert.ok(long >= wordy, `${long} >= ${wordy}`);
+  const [allDay, short] = heights(dated("Holiday"), timed("Call", 9, 10));
+  assert.ok(allDay < short);
 });
 
 test("a label's color shows exactly as the calendar gives it", () => {
