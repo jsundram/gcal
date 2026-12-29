@@ -2,7 +2,7 @@
 // Title times, birthdays and strikes follow calendar-model.js in jsundram/gcal; tests/widget.test.js there holds the two together.
 const API = "https://mini.tail8b0808.ts.net/gcal/api/", DAY = 86400000, HOUR = 3600000, EVERY = 30, DAYS = 7, KEEP = 60;
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" }, LEFT = { maxWidth: "infinity", frameAlign: "leading" }, P = { privacy: true };
-const paper = { light: "#FAF9F6", dark: "#1B1E20" }, ink = { light: "#202629", dark: "#EFF2EF" }, muted = { light: "#5B666B", dark: "#ADB7B8" };
+const ground = { light: "#D9DCD6", dark: "#0C0D0E" }, head = { light: "#FDFCFA", dark: "#26292C" }, ink = { light: "#202629", dark: "#EFF2EF" }, muted = { light: "#5B666B", dark: "#ADB7B8" };
 const accent = { light: "#255B87", dark: "#A4C8E9" };
 
 // A label's color shows exactly as the calendar gives it, never mixed or dimmed. The words on it turn dark or white instead.
@@ -68,6 +68,7 @@ const rowsOf = d => {
 const ends = e => (e.a == null ? atClock(e.u) : e.b > e.a ? e.b : e.a + HOUR);
 // An event over days, such as a trip. It stands on its first day; after that it is no news, and today shows only its initial.
 const isLong = e => e.u - e.d > 1 && (e.a == null || e.b - e.a >= 0.75 * DAY);
+const isOver = (e, day, now) => e.a != null && !isLong(e) && e.d === day && ends(e) <= now;
 // Each event stands once, on its first day that is not over: all day first, then by the clock.
 const agenda = (events, now) => {
   const today = dayOf(now), days = new Map([[today, []]]);
@@ -88,55 +89,58 @@ const timeWidth = (s, font) => (s && [...s].reduce((n, c) => n + (c === ":" ? 5 
 const lasts = e => { const m = Math.round((e.b - e.a) / 60000); return [m >= 60 && Math.floor(m / 60) + "h", m % 60 && m % 60 + "m"].filter(Boolean).join(" "); };
 
 // How a page can draw its events, best first: with time and place below the name, with the time, or on 1 line. All events of a page look alike, and their height says how long they last.
-const PAD = 20 - EDGE, GAP = 2, SHRINK = 0.9, AIR = [4], TIGHT = [4, 2];
+const PAD = 20 - EDGE, GAP = 2, CUT = 4, ROUND = 22, SHRINK = 0.9, AIR = [4], TIGHT = [4, 2];
 const looks = (big, small) => [{ ...big, sub: true, place: true, pads: AIR }, { ...big, sub: true, pads: AIR }, { ...small, sub: true, pads: AIR }, { ...small, pads: TIGHT },
   // The day matters more than a whole name: before an event goes to another page, names shrink and lose lines.
   { ...small, sub: true, pads: AIR, cap: 2 }, { ...small, pads: [2, 1], cap: 2 }, { ...small, pads: [2, 1], cap: 1 }];
 const DENSE = { font: 13, line: 16, up: { font: 17, line: 21 }, looks: looks({ font: 15, line: 19 }, { font: 13, line: 16 }) }, ROOMY = { font: 15, line: 19, up: { font: 20, line: 25 }, looks: looks({ font: 17, line: 21 }, { font: 15, line: 19 }) };
+// Free time cuts the day. Events that follow each other at once touch.
+const isFree = (e, next) => (e.a == null ? next.a != null : ends(e) < next.a - HOUR / 12);
 const fit = (ctx, events, width, room, k) => {
   const wide = k.sub ? 0 : Math.max(0, ...events.map(e => timeWidth(timeOf(e, ctx), k.font)));
-  const rows = events.map(e => {
+  const rows = events.map((e, i) => {
     // The letters are reckoned a little wide, and the name can shrink by as much.
     const lines = Math.min(linesOf(e.t, (width - PAD - 8 - (e.a == null ? 0 : wide)) / (k.cap ? 0.75 : SHRINK), k.font), k.cap ?? 4), sub = k.sub && (e.a != null || isLong(e)), place = k.place && e.l;
     const span = e.a == null || isLong(e) ? 0 : e.b - e.a;
-    return { e, k, lines, sub, place, span, width, h: (lines * k.line + (sub ? LINE : 0) + (place ? LINE : 0) + k.pad) };
+    return { e, k, lines, sub, place, span, width, cut: i && isFree(events[i - 1], e) ? CUT : 0, h: (lines * k.line + (sub ? LINE : 0) + (place ? LINE : 0) + k.pad) };
   });
   // An event starts from the height that its words need, but none stands taller than one that lasts longer.
   for (const r of rows) if (r.span) r.h = Math.max(...rows.filter(o => o.span && o.span <= r.span).map(o => o.h));
-  let used = -GAP, n = 0;
-  while (n < rows.length && used + rows[n].h + GAP <= room) used += rows[n++].h + GAP;
+  let used = 0, n = 0;
+  while (n < rows.length && used + rows[n].cut + rows[n].h <= room) used += rows[n].cut + rows[n++].h;
   // A time that did not make the page does not widen its column.
   return n && n < rows.length ? { ...fit(ctx, events.slice(0, n), width, room, k), n } : { rows: rows.slice(0, n), n, wide };
 };
 // Then each grows with the time that it lasts, on a page 14 hours high, as far as there is room. One scale holds for all columns.
 const grow = (views, room) => {
   const more = r => r.span / HOUR * room / 14, sum = (rows, f) => rows.reduce((n, r) => n + f(r), 0);
-  const scale = Math.min(1, ...views.map(({ rows }) => (room + GAP - sum(rows, r => r.h + GAP)) / (sum(rows, more) || 1)));
+  const scale = Math.min(1, ...views.map(({ rows }) => (room - sum(rows, r => r.cut + r.h)) / (sum(rows, more) || 1)));
   return views.map(v => ({ ...v, rows: v.rows.map(r => ({ ...r, h: r.h + Math.floor(more(r) * scale) })) }));
 };
 // The room that is left says when: 8 in the morning is the top of the page, 10 at night its foot. The order holds, and nothing falls off.
 const spread = (rows, room) => {
-  let y = 0, after = rows.reduce((n, r) => n + r.h + GAP, -GAP);
-  return rows.map(r => {
+  let y = 0, after = rows.reduce((n, r) => n + r.cut + r.h, 0);
+  return rows.map((r, i) => {
     const d = new Date(r.e.a), hour = r.e.a == null || r.e.d < dayOf(r.e.a) ? 0 : d.getHours() + d.getMinutes() / 60;
-    const top = Math.max(y, Math.min(Math.round((room - r.h) * Math.min(1, Math.max(0, (hour - 8) / 14))), room - after)), before = top - y;
-    y = top + r.h + GAP;
-    after -= r.h + GAP;
+    after -= r.cut;
+    const top = i && !r.cut ? y : Math.max(y + r.cut, Math.min(Math.round((room - r.h) * Math.min(1, Math.max(0, (hour - 8) / 14))), room - after)), before = top - y;
+    y = top + r.h;
+    after -= r.h;
     return { ...r, before };
   });
 };
 // Every event is drawn alike: its name, and lighter the rest, on a band of its label's color.
-const strip = (ctx, { e, k, h, lines, sub, place, width }, wide) => {
+const strip = (ctx, { e, k, h, lines, sub, place, width, low = 0 }, wide) => {
   const on = e.a != null && !e.x && e.a <= ctx.now, end = isLong(e) ? say(e.u - 1, ctx.locale, { weekday: "short" }) : clockOf(e.b, ctx), color = inkOn(e.c);
-  const when = e.a == null ? "to " + end : on ? "Now" + (e.b > e.a ? " until " + end : "") : [timeOf(e, ctx), isLong(e) ? "to " + end : lasts(e)].filter(Boolean).join(" · ");
+  const [when, long] = e.a == null ? ["to " + end] : on ? ["Now" + (e.b > e.a ? " until " + end : "")] : [timeOf(e, ctx), isLong(e) ? "to " + end : lasts(e)];
   const small = (s, now) => t(s, { ...P, weight: now ? "semibold" : "regular", color, height: LINE, ...LEFT });
   // The words stand in the middle, so a name that needs a line less than reckoned leaves no hole.
-  return HStack({ align: "center", spacing: 0, height: h, ...LEFT },
+  return HStack({ align: "center", spacing: 0, height: h, offset: { x: 0, y: low }, ...LEFT },
     HStack({ align: "top", spacing: 0, padding: { leading: PAD, trailing: 8 }, width, frameAlign: "leading" },
       sub || e.a == null ? null : t(timeOf(e, ctx), { font: k.font, height: k.line, weight: on ? "semibold" : "regular", color, width: wide, frameAlign: "leading", monospacedDigit: true }),
       VStack({ align: "leading", spacing: 0, ...LEFT },
-        t(e.t, { ...P, font: k.font, weight: "semibold", strikethrough: e.x, lineLimit: lines, minScale: k.cap ? 0.75 : SHRINK, textAlign: "leading", color, ...LEFT }),
-        sub ? small(when, on) : null,
+        t(e.t, { ...P, font: k.font, weight: "medium", strikethrough: e.x, lineLimit: lines, minScale: k.cap ? 0.75 : SHRINK, textAlign: "leading", color, ...LEFT }),
+        sub ? HStack({ spacing: 0, padding: { trailing: 4 }, ...LEFT }, small(when, on), long ? t(long, { weight: "regular", color, height: LINE, fixedSize: true }) : null) : null,
         place ? small(place) : null)));
 };
 const dayName = (ctx, day, long) => (long ? say(day, ctx.locale, { weekday: "long", month: "short", day: "numeric" }) : say(day, ctx.locale, { weekday: "short" }) + " " + say(day, ctx.locale, { day: "numeric" }));
@@ -150,17 +154,32 @@ const pageName = (ctx, { day, list }) => {
 
 // A tap needs 32 points. On a full day rows are half that, so neighbors share one, which opens the first of them; the arrow there goes on to the next.
 const taps = (ctx, rows, wide) => {
-  const tall = g => g.reduce((n, r, i) => n + r.h + GAP + (i ? r.before : 0), -GAP), groups = [];
+  const tall = g => g.reduce((n, r, i) => n + r.h + (i ? r.before : 0), 0), groups = [];
   for (const r of rows) if (groups.length && tall(groups.at(-1)) < 32) groups.at(-1).push(r); else groups.push([r]);
   if (groups.length > 1 && tall(groups.at(-1)) < 32) groups.at(-2).push(...groups.pop());
   // The heights are fixed: iOS squeezes flexible ones to an equal share of the page, and names run into each other.
-  return groups.map(g => { const height = Math.max(32, tall(g)); return VStack({ padding: { top: g[0].before }, ...LEFT }, Button({ action: "open", args: { n: ctx.state.events.indexOf(g[0].e) }, height, ...LEFT }, VStack({ align: "leading", spacing: GAP, height, maxWidth: "infinity", frameAlign: "topLeading" }, g.map((r, i) => VStack({ padding: { top: i ? r.before : 0 }, ...LEFT }, strip(ctx, r, wide)))))); });
+  return groups.map(g => { const height = Math.max(32, tall(g)); return VStack({ padding: { top: g[0].before }, ...LEFT }, Button({ action: "open", args: { n: ctx.state.events.indexOf(g[0].e) }, height, ...LEFT }, VStack({ align: "leading", spacing: 0, height, maxWidth: "infinity", frameAlign: "topLeading" }, g.map((r, i) => VStack({ padding: { top: i ? r.before : 0 }, ...LEFT }, strip(ctx, r, wide)))))); });
 };
-// The bands run to the edges of the widget, which cuts their corners. Words and taps stay inside, so the bands lie under them. A band that ends near the foot runs on to it.
-const bands = (rows, width, room) => {
-  const left = room + GAP - rows.reduce((n, r) => n + r.before + r.h + GAP, 0);
-  return VStack({ align: "leading", spacing: GAP }, rows.map((r, i) => VStack({ padding: { top: r.before } }, Rectangle({ width, height: r.h + (i === rows.length - 1 && left <= PAD ? left + EDGE : 0), fill: r.e.c, ...P }))));
+// A shape as wide as its room, round at the top, at the foot or both, with the curve of the widget's own corners.
+const shape = (w, h, top, foot, fill) => {
+  if (!top && !foot) return Rectangle({ width: w, height: h, fill, ...P });
+  const R = Math.min(ROUND, top && foot ? h / 2 : h), x = n => n / w, y = n => n / h, arc = (cx, cy, from) => ["A", x(cx), y(cy), R / Math.min(w, h), from, from + 90];
+  return Path({ width: w, height: h, fill, ...P, d: [...(top ? [["M", 0, y(R)], arc(R, R, 180), ["L", x(w - R), 0], arc(w - R, R, 270)] : [["M", 0, 0], ["L", 1, 0]]),
+    ...(foot ? [["L", 1, y(h - R)], arc(w - R, h - R, 0), ["L", x(R), 1], arc(R, h - R, 90)] : [["L", 1, 1], ["L", 0, 1]]), ["Z"]] });
 };
+// A day is 1 shape: round where its events begin and end, straight where free time cuts it or where a part of it is over. The shape runs to the edges of the widget, which cuts its corners; words and taps stay inside, so it lies under them. An event that ends near the foot runs on to it.
+const footOf = (rows, room) => { const left = room - rows.reduce((n, r) => n + r.before + r.h, 0); return left <= PAD ? left + EDGE : 0; };
+const bands = (rows, width, room, begin, end) => {
+  const extra = footOf(rows, room);
+  return VStack({ align: "leading", spacing: 0 }, rows.map((r, i) => {
+    const last = i === rows.length - 1, foot = last && extra > 0;
+    return VStack({ padding: { top: r.before } }, ZStack({ align: "top" }, shape(width, r.h + (foot ? extra : 0), begin && !i, end && last && !foot, r.e.c),
+      i && !r.before ? Rectangle({ width, height: 0.75, fill: { color: inkOn(r.e.c), opacity: 0.35 } }) : null));
+  }));
+};
+// The header is a shape too. The widget's own corners are its top. What it shows stands a little above the middle of the taps, which must keep clear of the edge.
+const UP = { offset: { x: 0, y: -2 } };
+const header = (W, height, ...parts) => ZStack({ align: "bottom", width: W, height: EDGE + height }, shape(W, EDGE + height, false, true, head), HStack({ height, spacing: 0, padding: { horizontal: EDGE }, ...LEFT }, parts));
 const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 // The calendar's labels, as in the app: names first, then plain colors.
 const labelsOf = (ctx, e) => (e.w ? ctx.state.labels?.[e.k] ?? [] : []);
@@ -198,34 +217,34 @@ const detail = (ctx, e, following) => {
   // Notes show whole or not at all.
   const notes = e.m ? linesOf(e.m, inner, 13) : 0, spare = notes * LINE + 8 <= h - 2 * pad - need * step - shown.length * LINE ? notes : 0;
   const tall = 2 * pad + need * step + shown.length * LINE + (spare ? spare * LINE + 8 : 0);
-  const beside = medium || wide, foot = beside || !has;
-  const card = VStack({ align: "leading", spacing: 0, padding: { top: pad, bottom: pad + (foot ? EDGE : 0), leading: PAD + EDGE, trailing: 8 }, width: (beside && has ? w : full + EDGE) + EDGE, height: (big && !foot ? tall : h) + (foot ? EDGE : 0), frameAlign: "leading", background: e.c },
+  const beside = medium || wide, foot = beside || !has, cardW = (beside && has ? w : full + EDGE) + EDGE, cardH = (big && !foot ? tall : h) + (foot ? EDGE : 0);
+  const card = ZStack({ align: "topLeading" }, shape(cardW, cardH, true, !foot, e.c), VStack({ align: "leading", spacing: 0, padding: { top: pad, bottom: pad + (foot ? EDGE : 0), leading: PAD + EDGE, trailing: 8 }, width: cardW, height: cardH, frameAlign: "leading" },
     t(e.t, { ...P, font: size, weight: "semibold", color: fore, strikethrough: e.x, lineLimit: need, height: need * step, ...(tight ? { minScale: 0.7 } : {}), textAlign: "leading", maxWidth: "infinity", frameAlign: "topLeading" }),
     shown.map((s, i) => t(s, { ...P, color: fore, weight: i ? "regular" : "medium", height: LINE, ...LEFT })),
-    spare > 0 ? t(e.m, { ...P, color: fore, weight: "regular", lineLimit: spare, height: spare * LINE + 8, textAlign: "leading", padding: { top: 8 }, maxWidth: "infinity", frameAlign: "topLeading" }) : null);
-  const bar = HStack({ spacing: 0, height: 32, padding: { horizontal: EDGE }, ...LEFT },
+    spare > 0 ? t(e.m, { ...P, color: fore, weight: "regular", lineLimit: spare, height: spare * LINE + 8, textAlign: "leading", padding: { top: 8 }, maxWidth: "infinity", frameAlign: "topLeading" }) : null));
+  const bar = header(W, 34,
     Button({ action: "close", height: 32, ...LEFT, label: "Back to the calendar" }, HStack({ spacing: 4, height: 32, padding: { leading: 4 }, ...LEFT }, Icon("caret-left", { font: 15, style: "bold", color: accent, label: "Back" }), t(tight ? (isLong(e) ? "" : say(Math.max(e.d, dayOf(ctx.now)), ctx.locale, { weekday: "short" }) + " ") + facts[0] : dayName(ctx, Math.max(e.d, dayOf(ctx.now)), big), { font: 15, weight: "semibold", color: accent, minScale: 0.7 }))),
     Button({ action: "step", args: { n: following }, hidden: following < 0, width: 32, height: 32, label: "Next event" }, Icon("caret-right", { font: 17, color: muted, label: "Next event", width: 32, height: 32 })));
   const colors = !has ? null : small ? someTiles(ctx, e, 4, 2) : medium ? someTiles(ctx, e, 5, 3) : VStack({ align: "leading", spacing: 8, ...(wide ? { width: w, height: h, frameAlign: "topLeading" } : { padding: { top: 4 } }) }, picks);
-  return VStack({ align: "leading", spacing: 4, padding: { top: EDGE }, ...FULL, frameAlign: "topLeading" }, bar, beside ? HStack({ align: "top", spacing: EDGE }, card, colors) : [card, colors && VStack({ padding: { leading: EDGE } }, colors)]);
+  return VStack({ align: "leading", spacing: GAP, ...FULL, frameAlign: "topLeading" }, bar, beside ? HStack({ align: "top", spacing: EDGE }, card, colors) : VStack({ align: "leading", spacing: 4 }, card, colors && VStack({ padding: { leading: EDGE } }, colors)));
 };
 const next = ctx => { const [today, ahead] = agenda(ctx.state.events, ctx.now), e = today.list.find(e => e.a > ctx.now) ?? today.list.find(e => e.a != null && !isLong(e)) ?? ahead?.list[0] ?? today.list[0]; return e && { e, day: Math.max(e.d, today.day), today: today.day }; };
 const when = (ctx, { e, day, today }) => [day > today && say(day, ctx.locale, { weekday: "short" }), timeOf(e, ctx) || "all day"].filter(Boolean).join(" ");
 
 widget = {
   layout: 2,
-  initialState: { events: [], at: 0, labels: {}, open: {}, page: {}, more: {} },
+  initialState: { events: [], at: 0, past: 0, labels: {}, open: {}, page: {}, more: {} },
   refreshMinutes: EVERY,
   leftOut: { small: ["refresh"], large: ["more", "less"], extraLarge: ["more", "less"] },
   async load(ctx) {
     const today = dayOf(ctx.now), from = e => e.a ?? atClock(e.d), iso = day => new Date(atClock(day)).toISOString();
     const r = await fetch(API + "widget?start=" + iso(today) + "&end=" + iso(today + DAYS));
     if (!r.ok) throw new Error("HTTP " + r.status + " for the week: " + (await r.text()).slice(0, 200));
-    const data = await r.json(), events = rowsOf(data).filter(e => ends(e) > ctx.now && e.d < today + DAYS).sort((a, b) => from(a) - from(b));
+    const data = await r.json(), all = rowsOf(data), events = all.filter(e => ends(e) > ctx.now && e.d < today + DAYS).sort((a, b) => from(a) - from(b));
     // The labels in use this week lead, since a small widget shows few. The order holds until the next load, so none moves under the finger.
     const used = l => events.filter(e => e.s === l.i).length, order = (a, b) => !!b.n - !!a.n || used(b) - used(a);
     const labels = Object.fromEntries(Object.entries(data.labels ?? {}).map(([id, list]) => [id, list.map(l => ({ i: l.id, n: l.name?.trim() ?? "", c: l.backgroundColor })).sort(order).slice(0, 40)]));
-    Object.assign(ctx.state, { events: events.slice(0, KEEP), at: ctx.now, labels, open: {}, page: {}, more: {} });
+    Object.assign(ctx.state, { events: events.slice(0, KEEP), at: ctx.now, past: all.some(e => isOver(e, today, ctx.now)) ? today : 0, labels, open: {}, page: {}, more: {} });
   },
   timeline(ctx) {
     const soon = ctx.state.events.flatMap(e => (e.a == null ? [] : [e.a, ends(e)])).filter(at => at > ctx.now && at < ctx.now + DAY);
@@ -254,8 +273,8 @@ widget = {
     },
   },
   render(ctx) {
-    const { width: W, height: H, state: s, family: f } = ctx, root = { containerBackground: { linear: [paper, paper] }, tint: accent, color: ink, fullBleed: true, padding: 0, ...FULL };
-    const refresh = Button({ action: "refresh" }, Icon("arrow-clockwise", { label: "Refresh", font: 17, color: muted, width: 32, height: TOP }));
+    const { width: W, height: H, state: s, family: f } = ctx, root = { containerBackground: { linear: [ground, ground] }, tint: accent, color: ink, fullBleed: true, padding: 0, ...FULL };
+    const refresh = Button({ action: "refresh" }, Icon("arrow-clockwise", { label: "Refresh", font: 17, color: muted, width: 32, height: TOP, ...UP }));
     const corner = f === "small" ? null : VStack({ padding: { top: EDGE, trailing: EDGE } }, refresh);
     const flat = agenda(s.events, ctx.now).flatMap(({ list }) => list);
     if (!s.at) return ZStack({ ...root, align: "topTrailing" },
@@ -267,33 +286,35 @@ widget = {
     const columns = f === "medium" || f === "extraWide" ? [[full], [half, half]] : [[full]];
     const pack = (events, widths, look) => {
       const views = widths.map(width => { const { rows, n, wide } = fit(ctx, events, width, room, look); events = events.slice(n); return { rows, wide, width }; });
-      return { views: grow(views, room).map(v => ({ ...v, rows: widths.length > 1 ? v.rows.map(r => ({ ...r, before: 0 })) : spread(v.rows, room) })), rest: events };
+      // The last band shows more color below its words than above, so they move down with it, though not all the way: the corners draw the eye up.
+      const settle = rows => rows.map((r, i) => (i === rows.length - 1 ? { ...r, low: Math.round(footOf(rows, room) * 0.3) } : r));
+      return { views: grow(views, room).map(v => ({ ...v, rows: settle(widths.length > 1 ? v.rows.map(r => ({ ...r, before: r.cut })) : spread(v.rows, room)) })), rest: events };
     };
     const best = events => { for (const look of k.looks) for (const pad of look.pads) for (const widths of columns) { const page = pack(events, widths, { ...look, pad }); if (!page.rest.length) return page; } };
     // Each page is one day. A day with little in it stays that way.
-    const pages = [], tightest = { ...k.looks.at(-1), pad: TIGHT.at(-1) };
+    const isUnderWay = s.past === today || s.events.some(e => isOver(e, today, ctx.now)), pages = [], tightest = { ...k.looks.at(-1), pad: TIGHT.at(-1) };
     for (const { day, list: every } of agenda(s.events, ctx.now)) {
       const list = every.filter(e => !isLong(e) || e.d === day);
       if (!list.length && day !== today) continue;
       let rest = list;
       do {
         const n = best(rest) ? rest.length : rest.length - pack(rest, columns.at(-1), tightest).rest.length;
-        pages.push({ day: { day, list }, views: best(rest.slice(0, n)).views });
+        pages.push({ day: { day, list }, views: best(rest.slice(0, n)).views, begin: rest === list && !(day === today && isUnderWay), end: n === rest.length });
         rest = rest.slice(n);
       } while (rest.length);
     }
     const away = flat.filter(e => isLong(e) && e.d < today);
-    const at = Math.min(s.page?.[f] ?? 0, pages.length - 1), { views, day } = pages[at];
-    const turn = (by, icon, label) => Button({ action: by < 0 ? "earlier" : "later", hidden: !pages[at + by], width: 32, height: TOP, label }, Icon(icon, { font: 17, color: muted, label, width: 32, height: TOP }));
+    const at = Math.min(s.page?.[f] ?? 0, pages.length - 1), { views, day, begin, end } = pages[at];
+    const turn = (by, icon, label) => Button({ action: by < 0 ? "earlier" : "later", hidden: !pages[at + by], width: 32, height: TOP, label }, Icon(icon, { font: 17, color: muted, label, width: 32, height: TOP, ...UP }));
     // Nothing is earlier than today, so there the initials of the trips under way take the place of that arrow.
     const trips = at || !away.length ? null : Button({ action: "open", args: { n: s.events.indexOf(away[0]) }, width: 32, height: TOP, label: "Under way" },
-      t(away.slice(0, 2).map(e => [...e.t][0]).join(""), { ...P, font: 13, color: muted, minScale: 0.7, textAlign: "center", width: away.length > 1 ? 32 : 22, height: 22, border: { color: away[0].c, width: 1 }, cornerRadius: 11 }));
+      t(away.slice(0, 2).map(e => [...e.t][0]).join(""), { ...P, font: 13, color: muted, minScale: 0.7, textAlign: "center", width: away.length > 1 ? 32 : 22, height: 22, border: { color: away[0].c, width: 1 }, cornerRadius: 11, ...UP }));
     const later = turn(1, "caret-right", "Later"), arrows = trips ? [trips, later] : pages.length > 1 ? [turn(-1, "caret-left", "Earlier"), later] : null;
     const bleed = views.length > 1 ? (W - GAP) / 2 : W;
-    return VStack({ ...root, padding: { top: EDGE }, align: "leading", spacing: GAP, frameAlign: "topLeading" },
-      HStack({ height: TOP, spacing: 0, padding: { horizontal: EDGE }, ...LEFT }, HStack({ spacing: 6, padding: { leading: PAD }, ...LEFT }, pageName(ctx, day)), arrows, f === "small" ? null : refresh),
-      HStack({ align: "top", spacing: GAP }, views.map(({ width, rows, wide }, i) => ZStack({ align: "topLeading", width: bleed, height: room + EDGE, frameAlign: "topLeading" }, bands(rows, bleed, room),
-        VStack({ padding: { leading: i ? 0 : EDGE } }, VStack({ align: "leading", spacing: GAP, width }, taps(ctx, rows, wide)))))));
+    return VStack({ ...root, align: "leading", spacing: GAP, frameAlign: "topLeading" },
+      header(W, TOP, HStack({ spacing: 6, padding: { leading: PAD }, ...UP, ...LEFT }, pageName(ctx, day)), arrows, f === "small" ? null : refresh),
+      HStack({ align: "top", spacing: GAP }, views.map(({ width, rows, wide }, i) => ZStack({ align: "topLeading", width: bleed, height: room + EDGE, frameAlign: "topLeading" }, bands(rows, bleed, room, begin && !i, end && i === views.length - 1),
+        VStack({ padding: { leading: i ? 0 : EDGE } }, VStack({ align: "leading", spacing: 0, width }, taps(ctx, rows, wide)))))));
   },
   extraWide: ctx => widget.render(ctx),
   lockScreen: {

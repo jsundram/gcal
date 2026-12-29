@@ -72,7 +72,7 @@ test("recoloring patches the open event and reloads a stale one", async () => {
 });
 
 test("each page is 1 day, today comes first, and the arrows reach every event", () => {
-  const names = ["VStack", "HStack", "ZStack", "Rectangle", "Capsule", "Icon", "Button", "Spacer", "Text"];
+  const names = ["VStack", "HStack", "ZStack", "Rectangle", "Path", "Icon", "Button", "Spacer", "Text"];
   const nodes = Object.fromEntries(names.map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
   const { widget } = load(nodes);
   const isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);
@@ -98,21 +98,21 @@ test("each page is 1 day, today comes first, and the arrows reach every event", 
 });
 
 test("a trip under way is only an initial, and only today", () => {
-  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Capsule", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
+  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Path", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
   const { widget } = load(nodes), isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);
   const camp = { ...timed("Camp", 0, 0), start: { dateTime: at(15, 0, addDays(day, -1)) }, end: { dateTime: at(11, 0, addDays(day, 3)) } };
   const show = (events, page = 0) => texts(widget.render({ family: "small", width: 162, height: 162, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events: rowsOf({ events }), at: 1, labels: {}, open: {}, page: { small: page } } }));
-  assert.deepEqual(show([camp, timed("Call", 9, 10), timed("Lunch", 12, 13)]).slice(2), ["2 left", "C", "Call", "9a · 1h", "Lunch", "12p · 1h"]);
+  assert.deepEqual(show([camp, timed("Call", 9, 10), timed("Lunch", 12, 13)]).slice(2), ["2 left", "C", "Call", "9a", "1h", "Lunch", "12p", "1h"]);
   assert.deepEqual(show([camp]).slice(2), ["Clear", "C"]);
   const tomorrow = { ...timed("Tomorrow", 0, 0), start: { dateTime: at(9, 0, addDays(day, 1)) }, end: { dateTime: at(10, 0, addDays(day, 1)) } };
   assert.ok(!show([camp, tomorrow], 1).includes("C"));
 });
 
 test("an event stands lower the later it is, and a full day still fits", () => {
-  const { spread, rowsOf } = load(), place = (hours, h = 40) => { let y = 0; return spread(rowsOf({ events: hours.map(hour => timed("At " + hour, hour, hour + 1)) }).map(e => ({ e, h })), 108).map(r => { const top = y + r.before; y = top + h + 2; return top; }); };
+  const { spread, rowsOf } = load(), place = (hours, h = 40) => { let y = 0; return spread(rowsOf({ events: hours.map(hour => timed("At " + hour, hour, hour + 1)) }).map((e, i) => ({ e, h, cut: i ? 4 : 0 })), 108).map(r => { const top = y + r.before; y = top + h; return top; }); };
   assert.deepEqual(plain([place([7]), place([15]), place([22])]), [[0], [34], [68]]);
   assert.deepEqual(plain(place([9, 18])), [5, 49]);
-  assert.deepEqual(plain(place([20, 21])), [26, 68]);
+  assert.deepEqual(plain(place([20, 21])), [24, 68]);
   assert.ok(place([9, 10, 11], 32).at(-1) + 32 <= 108);
 });
 
@@ -120,7 +120,7 @@ test("a longer event is never shorter on the page, whatever the names", () => {
   const { fit, grow, rowsOf, DENSE } = load(), ctx = { now: 0, units: { hours: 12 } };
   const heights = (...events) => grow([fit(ctx, rowsOf({ events }), 146, 120, { ...DENSE.looks[2], pad: 4 })], 120)[0].rows.map(r => r.h);
   const [prep, main] = heights(timed("Sextet Prep Sesh", 13, 15), timed("IEJ", 15, 21));
-  assert.ok(main > prep + 10 && main + prep + 2 <= 120, `${main} > ${prep}`);
+  assert.ok(main > prep + 10 && main + prep <= 120, `${main} > ${prep}`);
   const [wordy, long] = heights(timed("A name that needs more than a line", 9, 10), timed("Trio", 14, 17));
   assert.ok(long >= wordy, `${long} >= ${wordy}`);
   const [allDay, short] = heights(dated("Holiday"), timed("Call", 9, 10));
@@ -128,7 +128,7 @@ test("a longer event is never shorter on the page, whatever the names", () => {
 });
 
 test("up to 5 events share the small widget's page, however long their names", () => {
-  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
+  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Path", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
   const { widget } = load(nodes), isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);
   for (const count of [2, 3, 4, 5]) {
     const names = Array.from({ length: count }, (_, i) => `Event ${i} with a name that is far too long to fit on this small a page of the calendar`);
@@ -137,16 +137,29 @@ test("up to 5 events share the small widget's page, however long their names", (
   }
 });
 
+test("a day is round where it begins and ends, and straight where free time cuts it or a part is over", () => {
+  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Path", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
+  const { widget } = load(nodes), isNode = a => Array.isArray(a.args);
+  const shapes = node => [...(["Rectangle", "Path"].includes(node.type) && typeof node.args[0].fill === "string" ? [node.args[0]] : []), ...node.args.filter(isNode).flatMap(shapes)];
+  const corners = ({ d = [] }) => [d.some(([kind, , , , from]) => kind === "A" && from === 180) ? "round" : "straight", d.some(([kind, , , , from]) => kind === "A" && from === 0) ? "round" : "straight"].join(" ");
+  const draw = (hour, ...events) => shapes(widget.render({ family: "large", width: 342, height: 358, now: +new Date(at(hour)), locale: "en-US", units: { hours: 12 }, state: { events: rowsOf({ events }), at: 1, labels: {}, open: {}, page: {} } })).map(corners);
+  const day3 = [timed("A", 9, 10), timed("B", 12, 13), timed("C", 16, 17)];
+  assert.deepEqual(draw(7, ...day3), ["round straight", "straight straight", "straight round"]);
+  assert.deepEqual(draw(7, day3[1]), ["round round"]);
+  assert.deepEqual(draw(11, ...day3), ["straight straight", "straight round"]);
+  assert.deepEqual(draw(14, ...day3), ["straight round"]);
+});
+
 test("a label's color shows exactly as the calendar gives it", () => {
-  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
-  const { widget } = load(nodes), isNode = a => Array.isArray(a.args), fills = node => [...(node.type === "Rectangle" ? [node.args[0].fill] : []), ...node.args.filter(isNode).flatMap(fills)];
+  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Path", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
+  const { widget } = load(nodes), isNode = a => Array.isArray(a.args), fills = node => [...(["Rectangle", "Path"].includes(node.type) && typeof node.args[0].fill === "string" ? [node.args[0].fill] : []), ...node.args.filter(isNode).flatMap(fills)];
   const colors = ["#e4c441", "#f03d25", "#616161"], events = rowsOf({ events: colors.map((color, i) => timed("Event " + i, 10 + 2 * i, 11 + 2 * i, { color })) });
   const tree = widget.render({ family: "large", width: 342, height: 358, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events, at: 1, labels: {}, open: {}, page: {} } });
   assert.deepEqual(plain(fills(tree)), colors);
 });
 
 test("the small widget reaches all 24 colors", () => {
-  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
+  const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Path", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
   const { widget } = load(nodes), isNode = a => Array.isArray(a.args), buttons = node => [...(node.type === "Button" ? [node.args[0]] : []), ...node.args.filter(isNode).flatMap(buttons)];
   const labels = { c: Array.from({ length: 24 }, (_, i) => ({ i: "l" + i, n: i < 4 ? "Name " + i : "", c: "#d2a8" + (16 + i) })) };
   const events = rowsOf({ events: [timed("Later", 20, 21, { calendarId: "c", editable: true, labelId: "l1" })] });
