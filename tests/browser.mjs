@@ -70,6 +70,11 @@ try {
         await page.screenshot({ path: join(output, "day-402-light.png") });
         await page.getByRole("button", { name: "Month", exact: true }).click();
         await page.waitForSelector(".month");
+        const current = page.locator(".month-date.current");
+        assert.equal(await current.locator("b").textContent(), "30");
+        assert.equal(await current.locator(".event-count").textContent(), "4");
+        assert.equal(await page.locator(".this-weekday").textContent(), "Mon");
+        assert.equal(await page.locator(".month-date.past").count(), 35);
         await page.screenshot({ path: join(output, "month-402-light.png") });
         await page.getByRole("button", { name: "Year", exact: true }).click();
         const rows = page.locator(".year-week");

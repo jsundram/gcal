@@ -76,8 +76,10 @@ function setEventColor(element, event) {
   element.style.setProperty("--event-ink", inkOn(event.color));
 }
 
-function countText(count) {
-  return `${count} ${count === 1 ? "event" : "events"}`;
+const appointments = events => events.filter(isAppointment).length;
+function countText(events) {
+  const count = appointments(events);
+  return `${count} ${count === 1 ? "appointment" : "appointments"}`;
 }
 
 export function heading(mode, selected, { start, end }) {
@@ -156,9 +158,9 @@ function weekView({ range, today, groups, onDay, onEvent }) {
     const label = dayButton(key, today, onDay, "day-label");
     const events = displayEvents(groups.get(key));
     label.append(node("span", "dow", weekday.format(date)), node("span", "day-number", date.getDate()));
-    if (events.length) {
-      label.append(node("span", "event-count", events.length));
-      label.setAttribute("aria-label", `${dateTitle.format(date)}, ${countText(events.length)}`);
+    if (appointments(events)) {
+      label.append(node("span", "event-count", appointments(events)));
+      label.setAttribute("aria-label", `${dateTitle.format(date)}, ${countText(events)}`);
     }
     row.append(label);
     const schedule = node("div", "schedule");
@@ -194,7 +196,7 @@ function dayView({ selected, groups, onEvent, loaded, preview }) {
     if (!group.length) continue;
     const section = node("section", index === 0 ? "agenda-band all-day-band" : "agenda-band");
     const header = node("h2", "", label);
-    header.append(node("span", "event-count", group.length));
+    header.append(node("span", "event-count", appointments(group) || ""));
     section.append(header, ...group.map(event => card(event, onEvent, true)));
     agenda.append(section);
   }
@@ -262,7 +264,10 @@ function monthView({ selected, range, groups, today, onDay }) {
   const days = keysBetween(range.start, range.end);
   const weekdays = node("div", "month-weekdays");
   weekdays.append(node("span", "band"));
-  for (const day of days.slice(0, 7)) weekdays.append(node("span", "band", weekday.format(localDate(day))));
+  const column = days.indexOf(today) % 7;
+  for (const [index, day] of days.slice(0, 7).entries()) {
+    weekdays.append(node("span", "band" + (index === column ? " this-weekday" : ""), weekday.format(localDate(day))));
+  }
   month.append(weekdays);
   for (let start = 0; start < days.length; start += 7) {
     const dates = days.slice(start, start + 7).map(day => ({ day, events: displayEvents(groups.get(day)) }));
@@ -272,12 +277,12 @@ function monthView({ selected, range, groups, today, onDay }) {
     week.append(monthClock());
     for (const { day, events } of dates) {
       const outside = selected.slice(0, 7) === day.slice(0, 7) ? "" : " outside";
-      const button = dayButton(day, today, onDay, "month-date" + outside);
+      const button = dayButton(day, today, onDay, "month-date" + outside + (day < today ? " past" : ""));
       const early = events.filter(event => !event.allDay && inMonthHeader(event)).length;
       const earlyLabel = early ? `, ${early} before 8 AM` : "";
-      button.setAttribute("aria-label", `${dateTitle.format(localDate(day))}, ${countText(events.length)}${earlyLabel}`);
+      button.setAttribute("aria-label", `${dateTitle.format(localDate(day))}, ${countText(events)}${earlyLabel}`);
       const heading = node("span", "month-day-heading");
-      heading.append(node("b", "", localDate(day).getDate()), node("span", "event-count", events.filter(isAppointment).length || ""));
+      heading.append(node("b", "", localDate(day).getDate()), node("span", "event-count", appointments(events) || ""));
       const header = node("span", "month-day-header");
       header.append(heading);
       for (const event of events.filter(inMonthHeader)) {
