@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addDays, addMonths, bandOf, compactTime, eventColor, isAppointment, localDate, normalize, parseTimePrefix, shortTitle, viewRange, weekStart, yearSummary } from "../calendar-model.js";
+import { addDays, addMonths, bandOf, compactTime, elasticDay, eventColor, isAppointment, localDate, normalize, parseTimePrefix, shortTitle, sideBySide, viewRange, weekStart, yearSummary } from "../calendar-model.js";
 
 process.env.TZ = "America/New_York";
 const cal = { id: "work", summary: "Office", backgroundColor: "#abcdef" };
@@ -182,4 +182,28 @@ test("only timed events count as appointments, once, on the day they start", () 
     timed("late", "Session", "2026-03-02T23:00:00-05:00", "2026-03-03T01:00:00-05:00"), timed("long", "Retreat", "2026-03-03T12:00:00-05:00", "2026-03-04T18:00:00-05:00"),
   ], [cal], null, range);
   assert.deepEqual([...groups.values()].map(events => events.filter(isAppointment).map(event => event.sourceId).sort()), [["late", "titled"], [], []]);
+});
+
+test("a day gives each event weight, keeps the order of time, and leaves free hours free", () => {
+  const at = (from, to) => ({ from: from * 60, to: to * 60 }), size = (map, { from, to }) => map(to) - map(from);
+  const free = elasticDay([]);
+  assert.deepEqual([8, 12, 17, 24].map(hour => free(hour * 60)), [0, .25, .5625, 1]);
+  const spans = [at(7, 7.5), at(13.5, 13.75), at(14, 15), at(19, 22), at(21, 24)], map = elasticDay(spans);
+  assert.equal(map(7 * 60), 0);
+  assert.ok(Math.abs(map(1440) - 1) < 1e-9);
+  for (let time = 425; time <= 1440; time += 5) assert.ok(map(time) > map(time - 5));
+  const [, errand, hour, concert] = spans.map(span => size(map, span));
+  assert.ok(errand > size(map, at(15, 16)), "15 minutes with an event outweigh a free hour");
+  assert.ok(hour > errand && concert > hour && concert < 3 * hour);
+  // Noon and 5 stay where they are on an ordinary day, and move only for a part that is too full to read.
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  close(map(12 * 60), .25);
+  close(map(17 * 60), .5625);
+  const full = elasticDay([13, 13.5, 14, 14.5, 15, 15.5, 16, 16.5].map(hour => at(hour, hour + .5)));
+  assert.ok(full(12 * 60) < .25 && full(17 * 60) > .5625);
+});
+
+test("only events at the same time stand side by side", () => {
+  const lanes = sideBySide([{ from: 0, to: 60 }, { from: 60, to: 120 }, { from: 90, to: 200 }, { from: 130, to: 150 }, { from: 300, to: 360 }]);
+  assert.deepEqual(lanes.map(({ lane, lanes }) => [lane, lanes]), [[0, 1], [0, 2], [1, 2], [0, 2], [0, 1]]);
 });

@@ -100,6 +100,47 @@ export function compactTime(minutes, tentative = false) {
   return `${hour}${minutes % 60 ? pad(minutes % 60) : ""}${tentative ? "?" : ""}`;
 }
 
+// Where a time stands on the page of a day, from 0 to 1. Noon and 5 keep their places, as in Month, and hours stretch between them.
+// The start of an event is a fact and its length mostly a guess, so each event weighs its length plus a bit over an hour.
+const EVENT_WEIGHT = 72, MORNING = 8 * 60;
+const READABLE = .024 / 60; // the least share of the page for a free minute, which leaves an event of an hour 2 lines on a phone
+export function elasticDay(spans) {
+  const cuts = [...new Set([MORNING, ...bands.map(band => band.endMinutes), ...spans.flatMap(({ from, to }) => [from, to])])].sort((a, b) => a - b);
+  const weights = cuts.slice(1).map((to, index) => {
+    const from = cuts[index], free = to <= MORNING ? .25 : 1; // The hours before an early event need little room.
+    return (to - from) * Math.max(free, ...spans.filter(span => span.from < to && span.to > from).map(span => 1 + EVENT_WEIGHT / (span.to - span.from)));
+  });
+  const parts = bands.map(({ endMinutes }, index) => {
+    const start = index ? bands[index - 1].endMinutes : 0;
+    const weight = weights.reduce((sum, weight, index) => cuts[index] >= start && cuts[index] < endMinutes ? sum + weight : sum, 0);
+    return { weight, usual: (endMinutes - (start || MORNING)) / (1440 - MORNING), need: weight * READABLE };
+  });
+  // A part grows only when its events could not be read, and takes that room from the parts that can spare it.
+  const over = parts.reduce((sum, { need, usual }) => sum + Math.max(0, need - usual), 0);
+  const spare = parts.reduce((sum, { need, usual }) => sum + Math.max(0, usual - need), 0);
+  const needs = parts.reduce((sum, { need }) => sum + need, 0);
+  for (const part of parts) part.share = over > spare ? part.need / needs : part.need > part.usual ? part.need : part.usual - (over && over * (part.usual - part.need) / spare);
+  const sums = [0];
+  weights.forEach((weight, index) => { const part = parts[bandOf(cuts[index])]; sums.push(sums.at(-1) + part.share * weight / part.weight); });
+  return time => {
+    const index = Math.max(1, cuts.findIndex(cut => cut >= time));
+    return sums[index - 1] + (sums[index] - sums[index - 1]) * (time - cuts[index - 1]) / (cuts[index] - cuts[index - 1]);
+  };
+}
+// Events at the same time stand side by side, and only they do.
+export function sideBySide(spans) {
+  const groups = [];
+  let end = -1;
+  for (const span of [...spans].sort((a, b) => a.from - b.from || b.to - a.to)) {
+    if (span.from >= end) groups.push([]);
+    const group = groups.at(-1), taken = new Set(group.filter(other => other.to > span.from).map(other => other.lane));
+    let lane = 0;
+    while (taken.has(lane)) lane++;
+    group.push({ ...span, lane });
+    end = Math.max(end, span.to);
+  }
+  return groups.flatMap(group => { const lanes = Math.max(...group.map(({ lane }) => lane)) + 1; return group.map(span => ({ ...span, lanes })); });
+}
 export const bandOf = minutes => minutes < bands[0].endMinutes ? 0 : minutes < bands[1].endMinutes ? 1 : 2;
 
 export function fullTime(minutes) {

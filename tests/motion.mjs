@@ -25,7 +25,8 @@ async function open({ size = [402, 874], day = "2026-12-16", events, ...more } =
   await page.waitForSelector(".event");
   const tap = name => page.getByRole("button", { name, exact: true }).click();
   const moving = () => page.locator(".shell.playing").count();
-  const rest = () => page.waitForFunction(() => !document.querySelector(".scene"));
+  // Saved days are read before a move starts, so stillness counts only once the page names the new view.
+  const rest = name => page.waitForFunction(name => document.querySelector("#period").textContent.startsWith(name) && !document.querySelector(".scene"), name);
   const shows = async name => {
     assert.equal(await page.locator(`[data-mode=${name.toLowerCase()}]`).getAttribute("aria-pressed"), "true");
     assert.match(await page.locator("#period").textContent(), new RegExp("^" + name));
@@ -39,7 +40,7 @@ const checks = {
   // Each route goes along a move and back, so every pair is seen in both directions.
   ...Object.fromEntries([["Day", "Month", "Day", "Week"], ["Month", "Year", "Month", "Week", "Month"], ["Year", "Day", "Year", "Week", "Year"]].map(route => [route.join(" → "), async () => {
     const { tap, moving, rest, shows, done } = await open();
-    for (const name of route) { await tap(name); assert.ok(await moving(), name); await rest(); await shows(name); }
+    for (const name of route) { await tap(name); assert.ok(await moving(), name); await rest(name); await shows(name); }
     await done();
   }])),
   async "a tap turns a move around"() {
@@ -48,7 +49,7 @@ const checks = {
     await pause(500);
     await tap("Week");
     assert.ok(await moving());
-    await rest();
+    await rest("Week");
     await shows("Week");
     await done();
   },
@@ -57,8 +58,7 @@ const checks = {
     await tap("Month");
     await pause(300);
     await tap("Year");
-    await pause(500);
-    await rest();
+    await rest("Year");
     await shows("Year");
     await done();
   },
@@ -84,15 +84,40 @@ const checks = {
     const events = () => Array.from({ length: 28 }, (_, index) => ({ id: "e" + index, calendarId: "main", summary: title + " " + index, start: { dateTime: `2026-12-${String(index + 1).padStart(2, "0")}T18:00:00-05:00` }, end: { dateTime: `2026-12-${String(index + 1).padStart(2, "0")}T19:00:00-05:00` } }));
     const { page, tap, rest, shows, done } = await open({ events });
     await page.evaluate(() => { for (const mode of ["month", "day", "month"]) document.querySelector(`[data-mode=${mode}]`).click(); });
-    await pause(200);
+    // The app joins a refresh that is already under way, so the change waits until the first one is in.
+    await page.waitForFunction(() => document.querySelector("#app").textContent.includes("Rehearsal 20"));
+    await tap("Day");
+    await rest("Day");
+    await page.waitForLoadState("networkidle");
     title = "Concert";
+    await tap("Month");
     await page.evaluate(() => dispatchEvent(new Event("online")));
-    await rest();
+    await rest("Month");
     await shows("Month");
     await tap("Week");
-    await rest();
+    await rest("Week");
     await shows("Week");
     await page.waitForFunction(() => document.querySelector("#app").textContent.includes("Concert"));
+    await done();
+  },
+  async "a day stands true to time"() {
+    const { page, tap, done } = await open({ size: [402, 812], reducedMotion: "reduce" });
+    await tap("Month");
+    const inMonth = await page.locator(".month").evaluate(month => ["--am-end", "--pm-end"].map(name => parseFloat(month.style.getPropertyValue(name)) / 100));
+    await tap("Day");
+    const day = await page.evaluate(() => {
+      const plot = document.querySelector(".day-plot").getBoundingClientRect(), port = document.querySelector("#scroll");
+      return {
+        rules: [...document.querySelectorAll(".day-rule")].map(rule => (rule.getBoundingClientRect().top - plot.top) / plot.height),
+        tops: [...document.querySelectorAll(".day-field .event")].map(card => card.getBoundingClientRect().top),
+        cut: [...document.querySelectorAll(".day-field .event-text")].filter(text => text.clientHeight < 18).length,
+        scrolls: port.scrollHeight > port.clientHeight,
+      };
+    });
+    day.rules.forEach((at, index) => assert.ok(Math.abs(at - inMonth[index]) < .005, `${at}`));
+    assert.deepEqual(day.tops, [...day.tops].sort((a, b) => a - b));
+    assert.equal(day.cut, 0);
+    assert.equal(day.scrolls, false);
     await done();
   },
   async "a move back returns to where the view was scrolled"() {
@@ -102,7 +127,7 @@ const checks = {
     await tap("Day");
     await pause(200);
     await tap("Week");
-    await rest();
+    await rest("Week");
     assert.equal(await page.locator("#scroll").evaluate(scroll => scroll.scrollTop), top);
     await done();
   },
@@ -128,12 +153,15 @@ const checks = {
         let most = 0;
         for (let p = 0; p <= 1; p += .025) for (const [key, depth] of pairs(at(p))) most = Math.max(most, depth - Math.max(0, start.get(key) ?? 0, end.get(key) ?? 0));
         const last = at(1).filter(event => { const real = states[small].events.get(event.id); return Math.abs(event.x - real.x) > 1.5 || Math.abs(event.w - real.w) > 2; });
-        crossings.push([scene.kind, Math.round(most), last.length, at(1).length]);
+        // A day contains its events: none is cut by the edge of its day on the way.
+        let cut = 0;
+        if (small === 0 && big < 3) for (let p = 0; p <= 1; p += .025) for (const event of at(p)) cut = Math.max(cut, event.whole - event.h);
+        crossings.push([scene.kind, Math.round(most), last.length, at(1).length, Math.round(cut)]);
       }
       return crossings;
     }, day);
-    console.log(`  ${width}×${height} ${day}`, worst.map(([kind, px, off, n]) => `${kind} ${px}px ${off}/${n}`).join(", "));
-    for (const [kind, px, off] of worst) { assert.ok(px <= 24, `${kind}: events pass ${px}px into each other`); assert.equal(off, 0, kind); }
+    console.log(`  ${width}×${height} ${day}`, worst.map(([kind, px, off, n, cut]) => `${kind} ${px}px ${off}/${n} cut ${cut}`).join(", "));
+    for (const [kind, px, off, , cut] of worst) { assert.ok(cut <= 2, `${kind}: an event leaves its day by ${cut}px`); assert.ok(px <= 24, `${kind}: events pass ${px}px into each other`); assert.equal(off, 0, kind); }
     await done();
   }])),
 };

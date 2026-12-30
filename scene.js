@@ -14,7 +14,6 @@ const clamp = t => Math.min(1, Math.max(0, t));
 const ramp = (p, from, to) => { const t = clamp((p - from) / (to - from)); return t * t * (3 - 2 * t); };
 const TURN = 2 * Math.PI, UP = -Math.PI / 2;
 const rank = { day: 0, week: 1, month: 2, year: 3 };
-const bandNames = ["AM", "PM", "EVE"];
 
 const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
 const seen = new Map();
@@ -50,11 +49,13 @@ export function read({ shell, scroll, app, title, period, mode, selected }) {
         span.setStart(node, match.index);
         span.setEnd(node, match.index + match[0].length);
         const r = span.getBoundingClientRect();
-        if (r.width) words.push({ text: style.upper ? match[0].toUpperCase() : match[0], x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, ...style, time: Boolean(node.parentElement.closest(".event-time")) });
+        if (r.width) words.push({ text: style.upper ? match[0].toUpperCase() : match[0], x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, ...style, time: Boolean(node.parentElement.closest(".event-time")), meta: node.parentElement.matches(".event-meta") });
       }
     }
     return words;
   };
+  // Lines that a card cuts off are not on the page.
+  const wordsOn = card => { const text = card.querySelector(".event-text"), end = text ? box(text).y + box(text).h : Infinity; return wordsIn(card).filter(word => word.meta || word.y + word.h / 2 < end); };
   const paper = rgba(getComputedStyle(document.body).backgroundColor);
   const back = element => { const [r, g, b, a] = rgba(getComputedStyle(element).backgroundColor); return [r, g, b].map((value, index) => value * a + paper[index] * (1 - a)).concat(1); };
   const top = port.top - base.top, state = { mode, selected, top, scrolled: scroll.scrollTop, W: port.width, H: port.height, days: new Map(), words: new Map(), events: new Map(), rings: new Map(), bars: [], lines: [], head: { h: 0, color: paper } };
@@ -81,7 +82,7 @@ export function read({ shell, scroll, app, title, period, mode, selected }) {
     if (element.hidden) continue;
     const { event: id, from, to } = element.dataset;
     if (from) { state.bars.push({ id, from, to, ...box(element), color: rgba(element.style.getPropertyValue("--event-color")), words: wordsIn(element), round: [element.matches(".begins"), element.matches(".ends")] }); continue; }
-    event(element.closest("[data-day]")?.dataset.day ?? selected, id, element, element.matches(".month-block") ? [] : wordsIn(element));
+    event(element.closest("[data-day]")?.dataset.day ?? selected, id, element, element.matches(".month-block") ? [] : wordsOn(element));
   }
   const month = new Date(+selected.slice(0, 4), +selected.slice(5, 7) - 1, 1), names = ["short", "long"].map(form => new Intl.DateTimeFormat(undefined, { month: form }).format(month));
   const heads = wordsIn(title), weekday = (new Date(...selected.split("-").map((part, index) => part - (index === 1))).getDay() + 6) % 7;
@@ -113,11 +114,10 @@ export function read({ shell, scroll, app, title, period, mode, selected }) {
   }
   if (mode === "day") {
     state.days.set(selected, { x: 0, y: top, w: port.width, h: Math.max(port.height, box(view).h), color: back(scroll), now: scroll.matches(".now") });
-    for (const heading of view.querySelectorAll("h2")) {
-      const [name, count] = wordsIn(heading), index = bandNames.indexOf(name.text);
-      state.words.set(index < 0 ? "allday" : "band|" + index, name);
-      if (count) state.words.set("tally|" + index, count);
-    }
+    const plot = box(view.querySelector(".day-plot"));
+    state.lines.push({ day: selected, at: [plot.y - 1, ...[...view.querySelectorAll(".day-rule")].map(rule => box(rule).y)] });
+    state.rail = box(view.querySelector(".day-rail"));
+    view.querySelectorAll(".day-band").forEach((band, index) => word("band|" + index, wordsIn(band)));
   }
   return state;
 }
@@ -234,7 +234,12 @@ function eventAt(scene, event, p, day) {
   if (!a) return shape(b.strip, day);
   if (a.strip.ring) return unroll(nearer(a.strip, lerp(1, scene.kind === "year-day" ? 4 : 1.7, first)), b.strip, last);
   if (!start) return shape(between(a.strip, b.strip, { x: last, y: last, turn: last }), day);
-  return scene.kind === "week-day" ? carried(start, end, home, goal, late(p), soon(p)) : block(start, end, p);
+  // The page of a day spreads its events by time. Those that end side by side step apart first, and heights come last, so neighbors pass clear.
+  const within = (x, y, tall) => {
+    const w = lerp(start.w / home.w, end.w / goal.w, x) * day.w, h = lerp(start.h, end.h, tall);
+    return { cx: day.x + lerp((start.x - home.x) / home.w, (end.x - goal.x) / goal.w, x) * day.w + w / 2, cy: day.y + lerp((start.y - home.y) / home.h, (end.y - goal.y) / goal.h, y) * day.h + h / 2, w, h, bend: 0, face: UP };
+  };
+  return scene.kind === "week-day" ? within(end.w < goal.w * .8 ? soon(p) : late(p), soon(p), late(p)) : within(soon(p), p, p * p);
 }
 
 // ---- Today's light, the same in every view: a lamp behind the date and a halo past the edges ----
@@ -365,12 +370,17 @@ export function draw(ctx, scene, p, family, paper, line) {
     const a = from.days.get(day), b = to.days.get(day);
     if ((a || b).now && visible({ x: places.get(day).x - 24, y: places.get(day).y - 24, w: places.get(day).w + 48, h: places.get(day).h + 48 })) shine(ctx, places.get(day), LIGHT[a ? from.mode : to.mode], LIGHT[b ? to.mode : from.mode], p, scene.light);
   }
+  const ruled = scene.kind === "month-day" && from.lines.find(({ day }) => day === to.selected);
   for (const [state, alpha] of [[from, 1 - ramp(scene.turning ? first : last, 0, .6)], [to, ramp(first, .5, 1)]]) for (const { day, at } of state.lines) {
     const r = places.get(day), own = state.days.get(day);
-    if (!r || !visible(r)) continue;
-    ctx.globalAlpha = to.days.has(day) || state === to ? alpha : 1;
+    if (!r || !visible(r) || state === from && ruled && to.days.has(day)) continue;
+    ctx.globalAlpha = state === to && ruled ? 1 : to.days.has(day) || state === to ? alpha : 1;
     ctx.fillStyle = line;
-    for (const y of at) ctx.fillRect(r.x, r.y + (y - own.y) / own.h * r.h, r.w, 1);
+    at.forEach((y, index) => {
+      // The lines of a square in Month are the lines of its page in Day.
+      const was = ruled && state === to && ruled.at[index], home = from.days.get(day);
+      ctx.fillRect(r.x, r.y + (was ? lerp((was - home.y) / home.h, (y - own.y) / own.h, p) : (y - own.y) / own.h) * r.h, r.w, 1);
+    });
   }
   ctx.globalAlpha = 1;
   const weekly = to.mode === "week" ? [to, ramp(last, .7, 1)] : from.mode === "week" ? [from, 1 - ramp(last, 0, .3)] : null;
@@ -379,6 +389,15 @@ export function draw(ctx, scene, p, family, paper, line) {
     ctx.globalAlpha = weekly[1];
     ctx.fillStyle = line;
     for (const x of weekly[0].columns) ctx.fillRect(r.x + (x - 1) / W * r.w, r.y, 1, r.h);
+    ctx.globalAlpha = 1;
+  }
+
+  if (to.rail) {
+    // The edge of the dates in Week is the edge of the parts of the day.
+    const r = places.get(to.selected), weekly = from.mode === "week";
+    ctx.globalAlpha = weekly ? 1 : ramp(last, .5, 1);
+    ctx.fillStyle = line;
+    ctx.fillRect(r.x + to.rail.x / W * r.w, r.y, 1, lerp(from.days.get(to.selected).h, to.rail.h, p));
     ctx.globalAlpha = 1;
   }
 
@@ -449,7 +468,7 @@ export function draw(ctx, scene, p, family, paper, line) {
     ctx.clip();
     ctx.globalAlpha = event.a ? 1 : ramp(last, .3, 1);
     paint(event.color);
-    scene.log?.events.push({ id: event.key, day: event.day, x: s.cx - s.w / 2, y: Math.max(r.y, s.cy - s.h / 2), w: s.w, h: Math.min(r.y + r.h, s.cy + s.h / 2) - Math.max(r.y, s.cy - s.h / 2), bend: s.bend, alpha: ctx.globalAlpha });
+    scene.log?.events.push({ id: event.key, day: event.day, x: s.cx - s.w / 2, y: Math.max(r.y, s.cy - s.h / 2), w: s.w, whole: s.h, h: Math.min(r.y + r.h, s.cy + s.h / 2) - Math.max(r.y, s.cy - s.h / 2), bend: s.bend, alpha: ctx.globalAlpha });
     strip(s);
     ctx.restore();
     ctx.globalAlpha = 1;
@@ -546,7 +565,7 @@ export function draw(ctx, scene, p, family, paper, line) {
       const at = day && places.get(day), next = day && to.days.get(day);
       x = at ? at.x + (b.x - next.x) / next.w * at.w : b.x;
       y = at ? at.y + (b.y - next.y) : b.y;
-      alpha = key.startsWith("hours") || key.startsWith("tally") ? ramp(last, .8, 1) : b.head ? ramp(p, .88, 1) : ramp(last, .5, 1);
+      alpha = key.startsWith("hours") ? ramp(last, .8, 1) : b.head ? ramp(p, .88, 1) : ramp(last, .5, 1);
     }
     const color = mix((a || b).color, (b || a).color, t), out = scene.turning ? scene.step(p) : last;
     const disc = (a?.disc || b?.disc) && { color: a?.disc || b.disc, alpha: a?.disc && b?.disc ? 1 : a?.disc ? 1 - ramp(out, .1, .7) : ramp(last, .3, .9) };

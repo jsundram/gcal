@@ -1,4 +1,4 @@
-import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays, birthdayInfo, isAppointment, plainTitle, shortTitle, yearSummary } from "./calendar-model.js";
+import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays, birthdayInfo, isAppointment, plainTitle, shortTitle, yearSummary, elasticDay, sideBySide } from "./calendar-model.js";
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dateTitle = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -200,20 +200,53 @@ function weekView({ range, today, groups, onDay, onEvent }) {
   return matrix;
 }
 
+function daySpan(event, day) {
+  const from = event.minutes, end = event.displayEnd && new Date(event.displayEnd);
+  const to = !end ? from + 60 : dateKey(end) > day ? 1440 : end.getHours() * 60 + end.getMinutes();
+  return { event, from, to: Math.min(1440, to > from ? to : from + 60) };
+}
+
 function dayView({ selected, groups, onEvent, loaded, preview }) {
-  const agenda = node("div", "agenda");
-  const events = displayEvents(groups.get(selected));
-  for (const [index, label] of ["All day", ...bands.map(band => band.label)].entries()) {
-    const group = events.filter(event => event.band === index - 1);
-    if (!group.length) continue;
-    const section = node("section", index === 0 ? "agenda-band all-day-band" : "agenda-band");
-    const header = node("h2", "", label);
-    header.append(node("span", "event-count", appointments(group) || ""));
-    section.append(header, ...group.map(event => card(event, onEvent, true)));
-    agenda.append(section);
+  const agenda = node("div", "agenda"), head = node("div", "day-head"), plot = node("div", "day-plot"), field = node("div", "day-field");
+  const events = displayEvents(groups.get(selected)), timeless = event => event.allDay || event.continuation;
+  const spans = sideBySide(events.filter(event => !timeless(event)).map(event => daySpan(event, selected)));
+  const position = elasticDay(spans);
+  head.append(...events.filter(timeless).map(event => card(event, onEvent, true)));
+  bands.forEach(({ label }, index) => {
+    const top = index ? position(bands[index - 1].endMinutes) : 0, name = node("b", "day-band", label);
+    name.setAttribute("aria-hidden", "true");
+    name.style.top = `${100 * top}%`;
+    plot.append(name);
+    if (!index) return;
+    const rule = node("i", "day-rule");
+    rule.style.top = name.style.top;
+    plot.append(rule);
+  });
+  for (const { event, from, to, lane, lanes } of spans) {
+    const button = card(event, onEvent, true), top = position(from), height = position(to) - top;
+    Object.assign(button.style, { top: `${100 * top}%`, height: `calc(${100 * height}% - 1px)`, insetInlineStart: `${100 * lane / lanes}%`, width: `calc(${100 / lanes}% - ${lane < lanes - 1 ? 1 : 0}px)` });
+    button.dataset.share = height;
+    field.append(button);
   }
-  if (!events.length && (loaded || preview)) agenda.append(node("p", "empty-agenda", "No events scheduled."));
+  plot.append(field);
+  agenda.append(node("i", "day-rail"), head, plot);
+  if (!events.length && (loaded || preview)) agenda.append(node("p", "unseen", "No events scheduled."));
   return agenda;
+}
+
+function fitDay(agenda, budget) {
+  const plot = agenda.querySelector(".day-plot"), cards = [...plot.querySelectorAll(".event")];
+  // The page scrolls only when the smallest event could not hold its line.
+  const least = Math.max(240, ...cards.map(card => 26 / card.dataset.share));
+  plot.style.height = `${Math.max(least, budget - agenda.querySelector(".day-head").offsetHeight)}px`;
+  for (const card of cards) {
+    const text = card.querySelector(".event-text"), meta = card.querySelector(".event-meta"), room = card.clientHeight - 6;
+    text.style.maxHeight = "";
+    if (meta) meta.hidden = false;
+    const beside = meta?.offsetHeight ?? 0;
+    if (meta) meta.hidden = text.scrollHeight + beside > room;
+    text.style.maxHeight = `${Math.max(1, Math.floor((room - (meta?.hidden ? 0 : beside)) / 19)) * 19}px`;
+  }
 }
 
 const mapStart = 8 * 60;
@@ -423,6 +456,8 @@ export function fitCalendar(app, scroll) {
     // Whole device pixels keep every row, bar and ring the same height.
     year.style.setProperty("--line", `${Math.floor(line * devicePixelRatio) / devicePixelRatio}px`);
   }
+  const agenda = app.querySelector(".agenda");
+  if (agenda) fitDay(agenda, budget);
   const grid = app.querySelector(".matrix");
   if (!grid) return;
   grid.classList.remove("tight");
