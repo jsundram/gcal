@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addDays, addMonths, bandOf, compactTime, eventColor, localDate, normalize, parseTimePrefix, shortTitle, viewRange, weekStart, yearSummary } from "../calendar-model.js";
+import { addDays, addMonths, bandOf, compactTime, eventColor, isAppointment, localDate, normalize, parseTimePrefix, shortTitle, viewRange, weekStart, yearSummary } from "../calendar-model.js";
 
 process.env.TZ = "America/New_York";
 const cal = { id: "work", summary: "Office", backgroundColor: "#abcdef" };
@@ -172,4 +172,13 @@ test("year range covers whole weeks and its summary merges, trims and hides span
   assert.deepEqual(before.birthdays, [0, 1, 1]);
   assert.ok(after.spans.some(([title]) => title === "CANCELLED: Lake weekend"));
   assert.deepEqual(after.supper, ["#abcdef"]);
+});
+
+test("only timed events count as appointments, once, on the day they start", () => {
+  const range = { start: "2026-03-02", end: "2026-03-05" };
+  const groups = normalize([
+    allDay("birthday", "Pat Example birthday", "2026-03-02"), allDay("trip", "Coast", "2026-03-02", "2026-03-05"), allDay("titled", "5pm Tea", "2026-03-02"),
+    timed("late", "Session", "2026-03-02T23:00:00-05:00", "2026-03-03T01:00:00-05:00"), timed("long", "Retreat", "2026-03-03T12:00:00-05:00", "2026-03-04T18:00:00-05:00"),
+  ], [cal], null, range);
+  assert.deepEqual([...groups.values()].map(events => events.filter(isAppointment).map(event => event.sourceId).sort()), [["late", "titled"], [], []]);
 });

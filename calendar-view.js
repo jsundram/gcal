@@ -1,4 +1,4 @@
-import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays, birthdayInfo, plainTitle, shortTitle, yearSummary } from "./calendar-model.js";
+import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays, birthdayInfo, isAppointment, plainTitle, shortTitle, yearSummary } from "./calendar-model.js";
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dateTitle = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -277,7 +277,7 @@ function monthView({ selected, range, groups, today, onDay }) {
       const earlyLabel = early ? `, ${early} before 8 AM` : "";
       button.setAttribute("aria-label", `${dateTitle.format(localDate(day))}, ${countText(events.length)}${earlyLabel}`);
       const heading = node("span", "month-day-heading");
-      heading.append(node("b", "", localDate(day).getDate()), node("span", "event-count", events.length || ""));
+      heading.append(node("b", "", localDate(day).getDate()), node("span", "event-count", events.filter(isAppointment).length || ""));
       const header = node("span", "month-day-header");
       header.append(heading);
       for (const event of events.filter(inMonthHeader)) {
