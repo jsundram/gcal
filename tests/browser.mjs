@@ -79,6 +79,10 @@ try {
         await page.getByRole("button", { name: "Year", exact: true }).click();
         const rows = page.locator(".year-week");
         assert.equal(await rows.count(), 53);
+        // 2026 ends on a Thursday: the line runs below 4 days, then steps up over the 3 that belong to 2027.
+        assert.equal(await page.locator(".year-day.year-foot").count(), 4);
+        assert.equal(await rows.last().locator(".month-top").count(), 3);
+        assert.equal(await rows.last().locator(".month-side").count(), 1);
         assert.ok(await page.locator(".scroll").evaluate(el => el.scrollHeight <= el.clientHeight));
         assert.equal(await page.getByText("Cancelled: Lake weekend").count(), 0);
         await page.screenshot({ path: join(output, "year-402-light.png") });

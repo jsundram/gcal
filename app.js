@@ -6,7 +6,7 @@ import { fitCalendar, heading, renderCalendar, showDetails, labelPanel } from ".
 import { startShell } from "./pwa.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v16";
+const APP_V = "gcal-v17";
 const REFRESH_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const $ = id => document.getElementById(id);

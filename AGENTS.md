@@ -20,6 +20,11 @@
 
 - A label's color shows exactly as chosen in every view and in the widget: flat, never tinted, mixed or dimmed. The words on it turn dark or white (`inkOn`). In the app dark words are only for light colors.
 
+- One sign has 1 meaning in all 4 views, and 1 meaning has 1 sign. Before showing a change, list what each color, line, weight and spelling means in Day, Week, Month and Year, and fix what disagrees. The background of a day is meant to tell time only: gone, today or ahead.
+- Test the edges before the owner does: the first and last day of a year, a week across 2 months or 2 years, an empty day and a very busy day, light and dark.
+- Motion between views moves things, it does not fade pictures. Every day, event and word that both views show exists once. A day keeps its color and contains its events. Nothing crosses anything else. A move stops at a pose only where the arrangement itself changes, such as the staircase between Month and Week. It starts and ends exactly on the real views, and a new tap turns it around from where it is.
+- Check motion by measuring every frame of every pair of views for overlaps, not by looking at a few frames.
+
 ## Code and verification
 
 - Start with the issue and the relevant files. `calendar-model.js` handles time and color rules, `calendar-view.js` handles presentation, and `app.js` handles interactions and refresh. `server/google.js` integrates with Google and `server/server.js` handles authorization and API routes.

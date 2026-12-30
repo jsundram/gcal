@@ -357,7 +357,7 @@ function yearView({ selected, range, groups, today, onWeek }) {
     row.append(label);
     for (const [column, day] of week.entries()) {
       const date = +day.slice(8), inside = day.startsWith(year);
-      const cell = node("span", ["year-day", column > 4 && "weekend", inside && date <= 7 && "month-top", inside && date === 1 && column && "month-side"].filter(Boolean).join(" "));
+      const cell = node("span", ["year-day", column > 4 && "weekend", day >= first && date <= 7 && "month-top", day >= first && date === 1 && column && "month-side", inside && addDays(day, 7) > days.at(-1) && "year-foot"].filter(Boolean).join(" "));
       cell.style.gridColumn = column + 2;
       const covered = bars.some(({ from, to }) => day >= from && day < to);
       if (inside && !covered && colors.get(day)?.length) cell.append(colorRing(colors.get(day)));
