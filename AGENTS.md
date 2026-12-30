@@ -8,7 +8,7 @@
 - Year shows a row per week. An event that lasts 2 days or more is a bar with its title. Any other day is a ring split among its events' exact colors, or blank. Birthdays do not count there. Cancelled events disappear while they are still ahead. A hotel booking fills only the days no other bar covers.
 - An event entered twice shows once in every view and in the widget, and its details list the copies. Entries are duplicates when they start at the same shown time and share a place or a telling part of the title, or when a flight number, table, stay or trip name matches. `findDuplicates` in `calendar-model.js` holds the rule. Birthdays, online rooms and common words never count.
 - The number beside a date counts appointments only, in every view: timed events that are not cancelled, on the day they start (`isAppointment`).
-- The background of a day tells time and nothing else, with the same 3 colors in all 4 views: gone, today, ahead (`timeOf`). Weekends, empty hours and headings have no shade of their own. Dates gone by are quiet. Where days are small, today gets 1 more mark in the accent color: a disc in Month, an outline in Year. Weekdays are written alike everywhere, as in Wed. Event colors never change for this.
+- The background of a day tells time and nothing else, in all 4 views (`timeOf`). Gone is gray, or darker in dark mode. Ahead is plain. Today is as plain as a day ahead and gives off light: a lamp behind its date and a halo past its edges, below every event. Nothing else glows. Weekends, empty hours and headings have no shade of their own. Dates gone by are quiet. Where days are small, today gets 1 more mark in the accent color: a disc in Month, an outline in Year. Weekdays are written alike everywhere, as in Wed. Event colors never change for this.
 - Compact views drop an opening "The", "Stay at" or "Reservation at". Day, details and accessible names keep the whole title.
 
 ## Design
@@ -23,13 +23,14 @@
 - One sign has 1 meaning in all 4 views, and 1 meaning has 1 sign. Before showing a change, list what each color, line, weight and spelling means in Day, Week, Month and Year, and fix what disagrees.
 - Test the edges before the owner does: the first and last day of a year, a week across 2 months or 2 years, an empty day and a very busy day, light and dark.
 - Motion between views moves things, it does not fade pictures. Every day, event and word that both views show exists once. A day keeps its color and contains its events. Nothing crosses anything else. A move stops at a pose only where the arrangement itself changes, such as the staircase between Month and Week. It starts and ends exactly on the real views, and a new tap turns it around from where it is.
+- All parts of a move start and stop together, at even speeds. Events that must pass each other go around on an arc instead of waiting. Neighbors may brush for a moment.
 - Check motion by measuring every frame of every pair of views for overlaps, not by looking at a few frames.
 
 ## Code and verification
 
-- Start with the issue and the relevant files. `calendar-model.js` handles time and color rules, `calendar-view.js` handles presentation, and `app.js` handles interactions and refresh. `server/google.js` integrates with Google and `server/server.js` handles authorization and API routes.
+- Start with the issue and the relevant files. `calendar-model.js` handles time and color rules, `calendar-view.js` handles presentation, `scene.js` draws the moves between views, and `app.js` handles interactions and refresh. `server/google.js` integrates with Google and `server/server.js` handles authorization and API routes.
 - `widget/widget.js` copies the title-time, birthday and duplicate rules because its runtime has no imports. Change both together; `tests/widget.test.js` compares the time rules. It shows every event on a flat band of its label's exact color that runs to the widget's edges, while words and taps keep clear of the corners. The day's events form 1 shape, round only where they begin and end. Do not blend, dim or fade that color. Do not single events out by size or fill. It ships as a Claude widget artifact, separately from Pages.
-- Run `npm test`. For UI changes, see the browser test command in `README.md`. Use synthetic data for screenshots and test edits.
+- Run `npm test`. For UI changes, run both browser suites in `README.md`. `scene.js` draws its own copy of each view, so change it together with `styles.css`; `tests/motion.mjs` compares where things stand. Use synthetic data for screenshots and test edits.
 - Bump the matching cache version in `app.js` and `sw.js` when changing files cached by the PWA. GitHub Pages publishes frontend changes automatically after a push to `main`. Verify the workflow and served version when deploying.
 
 ## Operations

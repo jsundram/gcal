@@ -2,6 +2,7 @@ import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays,
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dateTitle = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+const dayTitle = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "long", day: "numeric" });
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const monthName = new Intl.DateTimeFormat(undefined, { month: "short" });
 const monthTitle = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
@@ -83,10 +84,16 @@ function countText(events) {
 }
 
 export function heading(mode, selected, { start, end }) {
-  if (mode === "day") return dateTitle.format(localDate(selected));
+  if (mode === "day") return dayTitle.format(localDate(selected));
   if (mode === "year") return selected.slice(0, 4);
   if (mode === "month") return monthTitle.format(localDate(selected));
-  return shortDate.formatRange(localDate(start), localDate(addDays(end, -1)));
+  const days = [start, addDays(end, -1)].map(localDate);
+  // Across New Year the range would spell out both years and take a second line. The period above it names them.
+  return days[0].getFullYear() === days[1].getFullYear() ? shortDate.formatRange(...days) : days.map(day => shortDate.format(day)).join(" – ");
+}
+export function period(mode, selected, { start, end }) {
+  const years = mode === "week" ? [...new Set([start, addDays(end, -1)].map(day => day.slice(0, 4)))].join("–") : mode === "day" ? selected.slice(0, 4) : "";
+  return `${mode[0].toUpperCase()}${mode.slice(1)} view${years && " · " + years}`;
 }
 
 function eventTime(event, compact = false) {
@@ -104,6 +111,7 @@ function timeDescription(event) {
 
 function card(event, onEvent, agenda = false) {
   const button = node("button", "event");
+  button.dataset.event = event.id;
   button.type = "button";
   setEventColor(button, event);
   const title = plainTitle(event.title);
@@ -158,6 +166,7 @@ function weekView({ range, today, groups, onDay, onEvent }) {
   for (const key of keysBetween(range.start, range.end)) {
     const date = localDate(key);
     const row = node("div", "week-row " + timeOf(key, today));
+    row.dataset.day = key;
     const label = dayButton(key, today, onDay, "day-label");
     const events = displayEvents(groups.get(key));
     label.append(node("span", "dow", weekday.format(date)), node("span", "day-number", date.getDate()));
@@ -242,6 +251,7 @@ function monthPlot(day, events) {
   }
   placements.forEach(({ event, from, to, lane }) => {
     const block = node("span", "month-block");
+    block.dataset.event = event.id;
     setEventColor(block, event);
     block.style.top = `${mapPosition(from) * 100}%`;
     block.style.height = `${(mapPosition(to) - mapPosition(from)) * 100}%`;
@@ -252,6 +262,7 @@ function monthPlot(day, events) {
   placements.sort((a, b) => (b.to - b.from) - (a.to - a.from));
   for (const { event, from } of placements) {
     const name = node("span", "month-event-name");
+    name.dataset.event = event.id;
     setEventColor(name, event);
     appendEventName(name, event);
     name.dataset.position = mapPosition(from);
@@ -281,6 +292,7 @@ function monthView({ selected, range, groups, today, onDay }) {
     for (const { day, events } of dates) {
       const outside = selected.slice(0, 7) === day.slice(0, 7) ? "" : " outside";
       const button = dayButton(day, today, onDay, "month-date" + outside + " " + timeOf(day, today));
+      button.dataset.day = day;
       const early = events.filter(event => !event.allDay && inMonthHeader(event)).length;
       const earlyLabel = early ? `, ${early} before 8 AM` : "";
       button.setAttribute("aria-label", `${dateTitle.format(localDate(day))}, ${countText(events)}${earlyLabel}`);
@@ -290,6 +302,7 @@ function monthView({ selected, range, groups, today, onDay }) {
       header.append(heading);
       for (const event of events.filter(inMonthHeader)) {
         const name = node("span", "month-header-event");
+        name.dataset.event = event.id;
         setEventColor(name, event);
         const prefix = event.allDay ? "" : event.continuation ? "↳ " : fullTime(event.minutes).replace(" AM", "a") + " ";
         appendEventName(name, event, prefix);
@@ -322,7 +335,7 @@ function colorRing(colors) {
 
 function yearView({ selected, range, groups, today, onWeek }) {
   const year = selected.slice(0, 4);
-  const { spans, colors } = yearSummary(groups, today);
+  const { spans, colors, members } = yearSummary(groups, today);
   const first = year + "-01-01", stop = `${+year + 1}-01-01`;
   const days = keysBetween(range.start, range.end);
   const weeks = [];
@@ -362,8 +375,13 @@ function yearView({ selected, range, groups, today, onWeek }) {
       const date = +day.slice(8), inside = day.startsWith(year);
       const cell = node("span", ["year-day", inside && timeOf(day, today), day >= first && date <= 7 && "month-top", day >= first && date === 1 && column && "month-side", inside && addDays(day, 7) > days.at(-1) && "year-foot"].filter(Boolean).join(" "));
       cell.style.gridColumn = column + 2;
+      cell.dataset.day = day;
       const covered = bars.some(({ from, to }) => day >= from && day < to);
-      if (inside && !covered && colors.get(day)?.length) cell.append(colorRing(colors.get(day)));
+      if (inside && !covered && colors.get(day)?.length) {
+        const ring = colorRing(colors.get(day));
+        ring.dataset.members = JSON.stringify(members.get(day));
+        cell.append(ring);
+      }
       row.append(cell);
     }
     for (const bar of bars) {
@@ -371,6 +389,7 @@ function yearView({ selected, range, groups, today, onWeek }) {
       const element = node("span", ["year-bar", from === span.from && "begins", to === span.to && "ends"].filter(Boolean).join(" "));
       element.style.gridArea = `${lane + 1} / ${column + 2} / auto / span ${length}`;
       setEventColor(element, span.event);
+      Object.assign(element.dataset, { event: span.event.id, from, to });
       if (widest.get(span) === bar) {
         const title = node("span", "year-title");
         appendTitle(title, shortTitle(span.title));

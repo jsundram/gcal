@@ -2,13 +2,15 @@ import { addDays, addMonths, dateKey, localDate, viewRange, keysBetween, normali
 import { apiOrigin, request } from "./calendar-api.js";
 import * as cache from "./calendar-cache.js";
 import { demoData } from "./demo.js";
-import { fitCalendar, heading, renderCalendar, showDetails, labelPanel, timeOf } from "./calendar-view.js";
+import { fitCalendar, heading, period, renderCalendar, showDetails, labelPanel, timeOf } from "./calendar-view.js";
 import { startShell } from "./pwa.js";
+import { inward, plan, read, run } from "./scene.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v18";
+const APP_V = "gcal-v19";
 const REFRESH_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MOTION_MS = 2000;
 const $ = id => document.getElementById(id);
 const scroll = $("scroll");
 const settings = $("settings");
@@ -45,6 +47,10 @@ let activeRefresh;
 let disconnecting = false;
 let recoloring;
 let currentZone = zone();
+let shown; // what the page shows, which a cache read can leave a moment behind `mode` and `selected`
+let leaving; // the view that the next paint moves away from
+let scene;
+let fresh = false;
 
 function zone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -83,20 +89,67 @@ function renderStatus() {
   $("connect").hidden = isDemoLink || (connected && !needsGoogle());
 }
 
+const shell = document.querySelector(".shell");
+const canvas = document.createElement("canvas");
+canvas.className = "scene";
+canvas.setAttribute("aria-hidden", "true");
+const look = () => read({ shell, scroll, app, title: $("title"), period: $("period"), ...shown });
+
+function play(from, to) {
+  const deeper = inward(from.mode, to.mode), chart = deeper ? plan(from, to) : plan(to, from);
+  const root = getComputedStyle(document.documentElement), css = name => root.getPropertyValue(name).trim();
+  chart.accent = css("--accent");
+  chart.light = { color: css("--light"), halo: +css("--halo"), lamp: +css("--lamp") };
+  chart.edge = getComputedStyle(app.querySelector(".year-day") || app).getPropertyValue("--edge") || css("--line");
+  canvas.getAnimations().forEach(animation => animation.cancel());
+  shell.append(canvas);
+  shell.classList.add("playing");
+  scene = run({
+    canvas, scene: chart, start: deeper ? 0 : 1, goal: deeper ? 1 : 0, duration: MOTION_MS,
+    family: root.fontFamily, paper: getComputedStyle(document.body).backgroundColor, line: css("--line"), onend: arrive,
+  });
+  scene.views = [chart.from, chart.to];
+}
+function arrive() {
+  if (!scene) return;
+  const { next, stop } = scene;
+  stop();
+  scene = null;
+  shell.classList.remove("playing");
+  if (next) { canvas.remove(); next(); return; }
+  canvas.animate({ opacity: [1, 0] }, 140).finished.then(() => canvas.remove(), () => {});
+}
+function follow(left) {
+  if (left.turn) {
+    const index = scene?.views.findIndex(view => view.mode === mode) ?? -1;
+    if (index < 0) return;
+    scroll.scrollTop = scene.views[index].scrolled;
+    scene.aim(index);
+    return;
+  }
+  if (!inward(left.mode, mode)) {
+    // Where the place you come from would be off screen, the larger view opens scrolled to it.
+    const box = app.querySelector(`[data-day="${selected}"]`)?.getBoundingClientRect(), port = scroll.getBoundingClientRect();
+    if (box && (box.top < port.top || box.bottom > port.bottom)) scroll.scrollTop += box.top - port.top - Math.max(0, (port.height - box.height) / 2);
+  }
+  play(left, look());
+}
+
 function paint() {
   const focused = document.activeElement;
-  const y = scroll.scrollTop;
+  const y = fresh ? 0 : scroll.scrollTop;
+  fresh = false;
   const preview = !connected;
   const source = preview ? demoData(selected, fixture || "typical", ["month", "year"].includes(mode) ? range : null) : null;
-  const shown = preview ? normalize(source.events, source.calendars, null, range) : groups;
+  const events = preview ? normalize(source.events, source.calendars, null, range) : groups;
   const title = heading(mode, selected, range);
   $("title").textContent = title;
-  $("period").textContent = mode === "week" ? `Week view · ${localDate(selected).getFullYear()}` : { day: "Day view", month: "Month view", year: "Year view" }[mode];
+  $("period").textContent = period(mode, selected, range);
   $("previous").setAttribute("aria-label", `Previous ${mode}`);
   $("next").setAttribute("aria-label", `Next ${mode}`);
   for (const button of document.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", button.dataset.mode === mode);
   renderCalendar(app, mode, {
-    selected, range, groups: shown, today: dateKey(), preview, loaded: coverage.has(selected),
+    selected, range, groups: events, today: dateKey(), preview, loaded: coverage.has(selected),
     onDay: day => navigate(day, "day"),
     onWeek: day => navigate(day, "week"),
     onEvent: openEvent,
@@ -105,6 +158,10 @@ function paint() {
   renderStatus();
   fitCalendar(app, scroll);
   scroll.scrollTop = y;
+  shown = { mode, selected };
+  const left = leaving;
+  leaving = null;
+  if (left) follow(left);
   if (focused?.isConnected === false && focused.getAttribute("aria-label")) {
     const label = focused.getAttribute("aria-label");
     [...app.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === label)?.focus({ preventScroll: true });
@@ -349,10 +406,19 @@ async function refresh(everything = false) {
 }
 
 function navigate(day, view = mode, rememberDay = true) {
+  const moves = view !== shown.mode && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (scene) {
+    if (scene.views.some(({ mode }) => mode === view) && day === selected) leaving = { turn: true };
+    else {
+      scene.next = () => navigate(day, view, rememberDay);
+      scene.aim(scene.state.goal, .25);
+      return;
+    }
+  } else leaving = moves ? { ...look(), selected: shown.mode === "day" ? shown.selected : day } : null;
   selected = day;
   if (rememberDay) preferredDay = localDate(day).getDate();
   mode = view;
-  scroll.scrollTop = 0;
+  fresh = true;
   loadView();
 }
 function step(delta) {
@@ -469,6 +535,9 @@ scroll.addEventListener("touchend", event => {
   }
 }, { passive: false });
 new ResizeObserver(() => fitCalendar(app, scroll)).observe(scroll);
+// The scene is drawn for 1 size, and a touch on the calendar need not wait for it.
+window.addEventListener("resize", arrive);
+scroll.addEventListener("pointerdown", arrive);
 window.addEventListener("online", () => refresh());
 window.addEventListener("offline", renderStatus);
 settings.addEventListener("close", () => window.InstallHint.hide());

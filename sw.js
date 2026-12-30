@@ -30,7 +30,7 @@
 // Get one wrong and the failure is a blank white screen offline, a lost offline copy, or a stale
 // one that never updates. The seven review rounds behind this design: #7.
 
-const V = "gcal-v18";   // <-- BUMP ON EVERY SHELL CHANGE (rename the stem freely; keep the digits)
+const V = "gcal-v19";   // <-- BUMP ON EVERY SHELL CHANGE (rename the stem freely; keep the digits)
 
 // "gcal-v" — the stem shared by every cache generation. app.js's VER_PREFIX must match it, and the
 // NUMERIC TAIL is load-bearing: it is what makes the collect below DIRECTIONAL (delete strictly
@@ -49,7 +49,7 @@ function verNum(name) {
 const SHELL = [
   "./", "./index.html", "./privacy.html", "./styles.css",
   "./app.js", "./pwa.js", "./theme.js", "./pullToRefresh.js", "./installHint.js",
-  "./calendar-model.js", "./calendar-cache.js", "./calendar-api.js", "./calendar-view.js", "./demo.js",
+  "./calendar-model.js", "./calendar-cache.js", "./calendar-api.js", "./calendar-view.js", "./scene.js", "./demo.js",
   "./manifest.json",
   "./assets/icon.svg", "./assets/icon-180.png", "./assets/icon-192.png", "./assets/icon-512.png",
   // ...add every file the app needs offline: more pages, data JSON, self-hosted fonts.
@@ -314,7 +314,7 @@ async function cacheLookup(req) {
 //
 const APP_DEPS = [
   "./styles.css", "./app.js", "./pwa.js", "./theme.js", "./calendar-model.js",
-  "./calendar-cache.js", "./calendar-api.js", "./calendar-view.js", "./demo.js",
+  "./calendar-cache.js", "./calendar-api.js", "./calendar-view.js", "./scene.js", "./demo.js",
 ];
 const BOOT_DEPS = { "": APP_DEPS, "index.html": APP_DEPS };
 

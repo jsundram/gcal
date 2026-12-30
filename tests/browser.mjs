@@ -20,7 +20,7 @@ try {
   await mkdir(output, { recursive: true });
   for (const [width, height] of [[375, 812], [390, 844], [402, 874], [430, 932], [820, 1180], [1366, 900]]) {
     for (const colorScheme of ["light", "dark"]) {
-      const context = await browser.newContext({
+      const context = await browser.newContext({ reducedMotion: "reduce",
         viewport: { width, height }, colorScheme, timezoneId: "America/New_York", hasTouch: width < 900, locale: "en-US",
       });
       const page = await context.newPage();
@@ -83,15 +83,15 @@ try {
         assert.equal(await page.locator(".year-day.year-foot").count(), 4);
         // The background tells time alike in every view, and weekends have none of their own.
         const grounds = () => page.evaluate(() => Object.fromEntries(["past", "now", "ahead"].map(time => {
-          const colors = new Set([...document.querySelectorAll(`#app .${time}`)].map(day => getComputedStyle(day).backgroundColor));
-          return [time, [...colors].join()];
+          const looks = new Set([...document.querySelectorAll(`#app .${time}`)].map(day => getComputedStyle(day)).map(style => style.backgroundColor + (/ (7|16|40)px /.test(style.boxShadow) ? " lit" : "")));
+          return [time, [...looks].join()];
         })));
         const inYear = await grounds();
         assert.equal(new Set(Object.values(inYear)).size, 3);
         await page.getByRole("button", { name: "Month", exact: true }).click();
         assert.deepEqual(await grounds(), inYear);
         await page.getByRole("button", { name: "Day", exact: true }).click();
-        assert.equal(await page.locator(".scroll").evaluate(day => getComputedStyle(day).backgroundColor), inYear.now);
+        assert.equal(await page.locator(".scroll").evaluate(day => getComputedStyle(day).backgroundColor + (/ (7|16|40)px /.test(getComputedStyle(day).boxShadow) ? " lit" : "")), inYear.now);
         await page.getByRole("button", { name: "Week", exact: true }).click();
         const inWeek = await grounds();
         assert.deepEqual([inWeek.now, inWeek.ahead], [inYear.now, inYear.ahead]);
@@ -114,7 +114,7 @@ try {
     }
   }
 
-  const context = await browser.newContext({
+  const context = await browser.newContext({ reducedMotion: "reduce",
     viewport: { width: 402, height: 874 }, timezoneId: "America/New_York", hasTouch: true, locale: "en-US",
   });
   const page = await context.newPage();
@@ -171,7 +171,7 @@ try {
   assert.match(await page.locator("#detail-body").textContent(), /Google Calendar/);
   await context.close();
 
-  const live = await browser.newContext({ viewport: { width: 402, height: 874 }, timezoneId: "America/New_York" });
+  const live = await browser.newContext({ reducedMotion: "reduce", viewport: { width: 402, height: 874 }, timezoneId: "America/New_York" });
   const testPage = await live.newPage();
   await testPage.clock.setFixedTime(new Date("2026-11-30T14:30:00-05:00"));
   const calendar = { id: "mock", summary: "Test", accessRole: "owner", selected: true, backgroundColor: "#ed4030" };

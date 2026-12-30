@@ -130,7 +130,7 @@ const seedBootableShell = () => {
   CACHE.set(b("index.html"), makeResponse("CACHED_INDEX"));
   for (const file of [
     "styles.css", "app.js", "pwa.js", "theme.js", "calendar-model.js",
-    "calendar-cache.js", "calendar-api.js", "calendar-view.js", "demo.js",
+    "calendar-cache.js", "calendar-api.js", "calendar-view.js", "scene.js", "demo.js",
   ]) CACHE.set(b(file), makeResponse(file === "app.js" ? "CACHED_APP" : "CACHED_DEP"));
 };
 

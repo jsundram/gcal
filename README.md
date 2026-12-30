@@ -61,9 +61,10 @@ npm test                            # model, OAuth/API, install and service-work
 npm install --prefix /tmp/gcal-browser playwright-core
 GCAL_PLAYWRIGHT=/tmp/gcal-browser/node_modules/playwright-core/index.mjs \
   GCAL_SCREENSHOTS=/tmp/gcal-screenshots node tests/browser.mjs
+GCAL_PLAYWRIGHT=/tmp/gcal-browser/node_modules/playwright-core/index.mjs node tests/motion.mjs
 ```
 
-The browser suite uses local Chrome on macOS. Set `GCAL_CHROME` to another Chrome or Chromium executable. It checks all six viewport sizes, theme variants, width and wrapping, D / W / M / Y, event details, offline launch, deletion replacement, and logout cleanup. For local fixture URLs use `?demo=typical`, `?demo=empty`, or `?demo=busy`. OAuth integration tests use fabricated identities and a mocked Google API. The live OAuth flow and Home Screen install need a check on the owner’s iPhone.
+`motion.mjs` checks the moves between views: every pair both ways, interruptions, late data, and overlaps at 41 moments of each move. The browser suites use local Chrome on macOS. Set `GCAL_CHROME` to another Chrome or Chromium executable. `browser.mjs` checks all six viewport sizes, theme variants, width and wrapping, D / W / M / Y, event details, offline launch, deletion replacement, and logout cleanup. For local fixture URLs use `?demo=typical`, `?demo=empty`, or `?demo=busy`. OAuth integration tests use fabricated identities and a mocked Google API. The live OAuth flow and Home Screen install need a check on the owner’s iPhone.
 
 ## Design and architecture
 

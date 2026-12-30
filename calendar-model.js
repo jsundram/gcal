@@ -176,7 +176,8 @@ export function yearSummary(groups, today) {
   const brief = new Set(shown.filter(({ event }) => !lasting(event) && !isBirthday(event)).map(({ event }) => event.id));
   const colors = new Map([...groups].map(([day, list]) =>
     [day, [...new Set(list.filter(({ id }) => brief.has(id)).map(({ color }) => color))]]));
-  return { spans: spans.sort((a, b) => a.from.localeCompare(b.from) || b.to.localeCompare(a.to)), colors };
+  const members = new Map([...groups].map(([day, list]) => [day, list.filter(({ id }) => brief.has(id)).map(({ id, color }) => ({ id, color }))]));
+  return { members, spans: spans.sort((a, b) => a.from.localeCompare(b.from) || b.to.localeCompare(a.to)), colors };
 }
 
 // <duplicates> widget/widget.js carries this block word for word.
