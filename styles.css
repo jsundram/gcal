@@ -124,12 +124,14 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .month-day-header {
   display:block; height:calc(var(--date-height) + var(--header-lines) * var(--header-line)); background:var(--band);
 }
-.current .month-day-header { background:var(--today); }
+.month-date.current { position:relative; z-index:1; overflow:visible; outline:2px solid var(--ink); outline-offset:-1px; }
+.current .month-day-heading { background:var(--ink); color:var(--paper); }
 .month-day-heading {
   display:flex; align-items:center; justify-content:space-between; gap:1px; height:var(--date-height); padding-inline:1px;
 }
 .month-day-heading b { display:grid; place-items:center; width:17px; height:17px; font-size:12px; }
-.current .month-day-heading b { border-radius:50%; background:var(--ink); color:var(--paper); }
+.current .month-day-heading b { font-size:15px; }
+.current .month-day-heading .event-count { color:inherit; }
 .month-date.outside { color:var(--muted); }
 .outside .month-day-header { background:var(--empty); }
 .month-header-event {
@@ -173,19 +175,17 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .year-day.weekend { background:var(--band); }
 .year-day.month-top { box-shadow:inset 0 1px var(--edge); }
 .year-day.month-side { box-shadow:inset 1px 1px var(--edge); }
-.year-ring {
-  --size:min(var(--line) - 1px, 15px); width:calc(var(--size)); height:calc(var(--size)); border-radius:50%;
-  background:conic-gradient(var(--colors));
-  -webkit-mask:radial-gradient(closest-side,transparent 48%,#000 52%); mask:radial-gradient(closest-side,transparent 48%,#000 52%);
-}
-.year-bar {
-  background:var(--event-color); color:var(--event-ink);
-  min-width:0; margin:.5px 1px .5px 0; padding-inline:3px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:center;
-  font-size:min(var(--line) - 1px, 13px); font-weight:650; line-height:calc(var(--line) + .4px);
+.year-ring { display:block; width:min(var(--line) - 1px, 15px); aspect-ratio:1; overflow:visible; }
+.year-bar { position:relative; min-width:0; margin:1px 1px 0 0; background:var(--event-color); color:var(--event-ink); }
+/* Centers the capitals in the bar, whatever the font's own line metrics. The padding leaves room for descenders. */
+.year-title {
+  position:absolute; inset-inline:3px; top:50%; z-index:1; transform:translateY(-50%); padding-block:.3em;
+  text-box:trim-both cap alphabetic; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  font-size:min(var(--line) - 1px, 13px); font-weight:650; line-height:1.2;
 }
 .year-bar.begins { border-start-start-radius:5px; border-end-start-radius:5px; }
 .year-bar.ends { border-start-end-radius:5px; border-end-end-radius:5px; }
-.year-today { grid-row:1 / -1; border:1.5px solid var(--ink); border-radius:3px; }
+.year-today { grid-row:1 / -1; z-index:2; border:1.5px solid var(--ink); border-radius:3px; }
 dialog {
   position:fixed; width:min(440px, calc(100% - 16px)); max-width:100%; max-height:85dvh;
   padding:15px; border:1px solid var(--line); border-radius:8px; background:var(--paper);

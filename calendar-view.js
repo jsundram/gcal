@@ -296,9 +296,19 @@ function monthView({ selected, range, groups, today, onDay }) {
 }
 
 function colorRing(colors) {
-  const ring = node("i", "year-ring");
-  const share = 100 / colors.length;
-  ring.style.setProperty("--colors", colors.map((color, index) => `${color} ${index * share}% ${(index + 1) * share}%`).join(","));
+  const svg = tag => document.createElementNS("http://www.w3.org/2000/svg", tag);
+  const ring = svg("svg");
+  ring.setAttribute("class", "year-ring");
+  ring.setAttribute("viewBox", "-10 -10 20 20");
+  ring.setAttribute("aria-hidden", "true");
+  colors.forEach((color, index) => {
+    const arc = svg("circle");
+    for (const [name, value] of Object.entries({
+      r: 7.4, fill: "none", stroke: color, "stroke-width": 5.2, transform: "rotate(-90)",
+      pathLength: colors.length, "stroke-dasharray": `1 ${colors.length - 1}`, "stroke-dashoffset": -index,
+    })) arc.setAttribute(name, value);
+    ring.append(arc);
+  });
   return ring;
 }
 
@@ -353,7 +363,11 @@ function yearView({ selected, range, groups, today, onWeek }) {
       const element = node("span", ["year-bar", from === span.from && "begins", to === span.to && "ends"].filter(Boolean).join(" "));
       element.style.gridArea = `${lane + 1} / ${column + 2} / auto / span ${length}`;
       setEventColor(element, span.event);
-      if (widest.get(span) === bar) appendTitle(element, shortTitle(span.title));
+      if (widest.get(span) === bar) {
+        const title = node("span", "year-title");
+        appendTitle(title, shortTitle(span.title));
+        element.append(title);
+      }
       row.append(element);
     }
     if (week.includes(today) && today.startsWith(year)) {
@@ -378,7 +392,9 @@ export function fitCalendar(app, scroll) {
   const year = app.querySelector(".year");
   if (year) {
     const lines = [...year.querySelectorAll(".year-week")].reduce((sum, row) => sum + Number(row.style.getPropertyValue("--lines")), 0);
-    year.style.setProperty("--line", `${Math.max(10, (budget - year.querySelector(".year-head").offsetHeight) / lines)}px`);
+    const line = Math.max(10, (budget - year.querySelector(".year-head").offsetHeight) / lines);
+    // Whole device pixels keep every row, bar and ring the same height.
+    year.style.setProperty("--line", `${Math.floor(line * devicePixelRatio) / devicePixelRatio}px`);
   }
   const grid = app.querySelector(".matrix");
   if (!grid) return;
