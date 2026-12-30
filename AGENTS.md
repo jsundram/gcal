@@ -7,8 +7,8 @@
 - A recognizable time at the start of the title wins for display and placement, even when it disagrees with Google. A title range supplies both times. A title with only a start time preserves the recorded duration of a timed event. Keep original Google times in event details and leave ambiguous numbers alone. This display rule never writes times back to Google.
 - Year shows a row per week. An event that lasts 2 days or more is a bar with its title. Any other day is a ring split among its events' exact colors, or blank. Birthdays do not count there. Cancelled events disappear while they are still ahead. A hotel booking fills only the days no other bar covers.
 - An event entered twice shows once in every view and in the widget, and its details list the copies. Entries are duplicates when they start at the same shown time and share a place or a telling part of the title, or when a flight number, table, stay or trip name matches. `findDuplicates` in `calendar-model.js` holds the rule. Birthdays, online rooms and common words never count.
-- The number beside a date counts appointments only, in every view: timed events, on the day they start (`isAppointment`).
-- Month marks today with 1 accent color: the whole day is lit and its number sits in a disc. Days gone by turn gray with quiet numbers. Event colors never change for this.
+- The number beside a date counts appointments only, in every view: timed events that are not cancelled, on the day they start (`isAppointment`).
+- Month marks today with 1 accent color: the whole day is lit and its number sits in a disc. Days gone by step back, grayer in light mode and darker in dark mode, with quiet numbers. Event colors never change for this.
 - Compact views drop an opening "The", "Stay at" or "Reservation at". Day, details and accessible names keep the whole title.
 
 ## Design

@@ -178,6 +178,7 @@ test("only timed events count as appointments, once, on the day they start", () 
   const range = { start: "2026-03-02", end: "2026-03-05" };
   const groups = normalize([
     allDay("birthday", "Pat Example birthday", "2026-03-02"), allDay("trip", "Coast", "2026-03-02", "2026-03-05"), allDay("titled", "5pm Tea", "2026-03-02"),
+    timed("struck", "~~7pm Supper~~", "2026-03-02T19:00:00-05:00", "2026-03-02T21:00:00-05:00"), timed("off", "Cancelled: Swim", "2026-03-02T08:00:00-05:00", "2026-03-02T09:00:00-05:00"),
     timed("late", "Session", "2026-03-02T23:00:00-05:00", "2026-03-03T01:00:00-05:00"), timed("long", "Retreat", "2026-03-03T12:00:00-05:00", "2026-03-04T18:00:00-05:00"),
   ], [cal], null, range);
   assert.deepEqual([...groups.values()].map(events => events.filter(isAppointment).map(event => event.sourceId).sort()), [["late", "titled"], [], []]);

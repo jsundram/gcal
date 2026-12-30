@@ -144,8 +144,8 @@ export function birthdayInfo(event) {
 const lasting = event => event.allDay
   ? event.end?.date > addDays(event.first, 1)
   : Date.parse(event.displayEnd) - Date.parse(event.displayStart) >= dayMinutes * 60000;
-// Something with a time, on the day it starts. All-day entries, trips and what continues from the day before do not count.
-export const isAppointment = event => !event.allDay && !event.continuation && !lasting(event);
+// Something with a time, on the day it starts. All-day entries, trips, cancelled events and what continues from the day before do not count.
+export const isAppointment = event => !event.allDay && !event.continuation && !lasting(event) && !cancelled(event.title);
 const nextDay = event => !lasting(event) ? addDays(event.first, 1)
   : event.allDay ? event.end.date : addDays(dateKey(new Date(Date.parse(event.displayEnd) - 1)), 1);
 const cancelled = title => /^~~[\s\S]+~~$|^\W*(?:cancell?ed|not going)\b/i.test(title);
