@@ -2,11 +2,11 @@ import { addDays, addMonths, dateKey, localDate, viewRange, keysBetween, normali
 import { apiOrigin, request } from "./calendar-api.js";
 import * as cache from "./calendar-cache.js";
 import { demoData } from "./demo.js";
-import { fitCalendar, heading, renderCalendar, showDetails, labelPanel } from "./calendar-view.js";
+import { fitCalendar, heading, renderCalendar, showDetails, labelPanel, timeOf } from "./calendar-view.js";
 import { startShell } from "./pwa.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v17";
+const APP_V = "gcal-v18";
 const REFRESH_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const $ = id => document.getElementById(id);
@@ -101,6 +101,7 @@ function paint() {
     onWeek: day => navigate(day, "week"),
     onEvent: openEvent,
   });
+  scroll.className = "scroll" + (mode === "day" ? " " + timeOf(selected, dateKey()) : "");
   renderStatus();
   fitCalendar(app, scroll);
   scroll.scrollTop = y;

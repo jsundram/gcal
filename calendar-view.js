@@ -133,6 +133,9 @@ function card(event, onEvent, agenda = false) {
   return button;
 }
 
+// The background of a day tells its time and nothing else, in every view.
+export const timeOf = (day, today) => day < today ? "past" : day === today ? "now" : "ahead";
+
 function dayButton(key, today, onDay, className) {
   const button = node("button", className + (key === today ? " current" : ""));
   button.type = "button";
@@ -154,7 +157,7 @@ function weekView({ range, today, groups, onDay, onEvent }) {
   matrix.append(labels);
   for (const key of keysBetween(range.start, range.end)) {
     const date = localDate(key);
-    const row = node("div", "week-row" + (key === today ? " today-row" : ""));
+    const row = node("div", "week-row " + timeOf(key, today));
     const label = dayButton(key, today, onDay, "day-label");
     const events = displayEvents(groups.get(key));
     label.append(node("span", "dow", weekday.format(date)), node("span", "day-number", date.getDate()));
@@ -277,7 +280,7 @@ function monthView({ selected, range, groups, today, onDay }) {
     week.append(monthClock());
     for (const { day, events } of dates) {
       const outside = selected.slice(0, 7) === day.slice(0, 7) ? "" : " outside";
-      const button = dayButton(day, today, onDay, "month-date" + outside + (day < today ? " past" : ""));
+      const button = dayButton(day, today, onDay, "month-date" + outside + " " + timeOf(day, today));
       const early = events.filter(event => !event.allDay && inMonthHeader(event)).length;
       const earlyLabel = early ? `, ${early} before 8 AM` : "";
       button.setAttribute("aria-label", `${dateTitle.format(localDate(day))}, ${countText(events)}${earlyLabel}`);
@@ -357,7 +360,7 @@ function yearView({ selected, range, groups, today, onWeek }) {
     row.append(label);
     for (const [column, day] of week.entries()) {
       const date = +day.slice(8), inside = day.startsWith(year);
-      const cell = node("span", ["year-day", column > 4 && "weekend", day >= first && date <= 7 && "month-top", day >= first && date === 1 && column && "month-side", inside && addDays(day, 7) > days.at(-1) && "year-foot"].filter(Boolean).join(" "));
+      const cell = node("span", ["year-day", inside && timeOf(day, today), day >= first && date <= 7 && "month-top", day >= first && date === 1 && column && "month-side", inside && addDays(day, 7) > days.at(-1) && "year-foot"].filter(Boolean).join(" "));
       cell.style.gridColumn = column + 2;
       const covered = bars.some(({ from, to }) => day >= from && day < to);
       if (inside && !covered && colors.get(day)?.length) cell.append(colorRing(colors.get(day)));

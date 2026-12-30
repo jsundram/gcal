@@ -1,20 +1,20 @@
 :root {
   color-scheme: light;
   --paper:#faf9f6; --ink:#202629; --muted:#5b666b; --line:#d6dad7;
-  --band:#edefeb; --empty:#f3f4f0; --today:#e7eff5; --lit:#d3e6f6; --past:var(--band); --ahead:var(--paper); --accent:#255b87;
+  --band:#edefeb; --empty:#f3f4f0; --today:#e7eff5; --lit:#e3eef8; --past:var(--band); --ahead:var(--paper); --accent:#255b87;
   --card:var(--paper); --radius:7px; --maxw:440px;
   font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
 }
 :root[data-theme="dark"] {
   color-scheme:dark;
   --paper:#1b1e20; --ink:#eff2ef; --muted:#adb7b8; --line:#383f40;
-  --band:#252a2b; --empty:#202425; --today:#243640; --lit:#2b526e; --past:#0e1011; --ahead:#272d2f; --accent:#a4c8e9;
+  --band:#252a2b; --empty:#202425; --today:#243640; --lit:#22394a; --past:#0e1011; --ahead:#272d2f; --accent:#a4c8e9;
 }
 @media (prefers-color-scheme:dark) {
   :root:not([data-theme="light"]) {
     color-scheme:dark;
     --paper:#1b1e20; --ink:#eff2ef; --muted:#adb7b8; --line:#383f40;
-    --band:#252a2b; --empty:#202425; --today:#243640; --lit:#2b526e; --past:#0e1011; --ahead:#272d2f; --accent:#a4c8e9;
+    --band:#252a2b; --empty:#202425; --today:#243640; --lit:#22394a; --past:#0e1011; --ahead:#272d2f; --accent:#a4c8e9;
   }
 }
 * { box-sizing:border-box; }
@@ -55,7 +55,7 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .matrix-head,.week-row { display:grid; grid-template-columns:var(--label) minmax(0,1fr); }
 .matrix-head { grid-template-columns:var(--label) repeat(3,minmax(0,1fr)); }
 .band {
-  min-width:0; background:var(--band); font-size:11px; font-weight:750; line-height:1.1;
+  min-width:0; background:var(--paper); font-size:11px; font-weight:750; line-height:1.1;
   padding:4px 3px; border-bottom:1px solid var(--line); border-right:1px solid var(--line);
 }
 .band:last-child { border-right:0; }
@@ -65,20 +65,17 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
   display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding:5px 0 3px;
   border-right:1px solid var(--line); font-weight:750;
 }
-.dow { font-size:9px; line-height:1.1; text-transform:uppercase; }
+.dow { font-size:9px; line-height:1.1; }
 .day-number { font-size:20px; line-height:1.04; letter-spacing:-.045em; }
 .event-count { color:var(--muted); color:color-mix(in srgb,var(--ink) 57%,var(--paper)); font-size:9px; font-weight:500; font-variant-numeric:tabular-nums; }
-.current { background:var(--today); color:var(--accent); }
+.current { color:var(--accent); }
 .schedule { display:flex; flex-direction:column; min-width:0; }
-.today-row .schedule { background:color-mix(in srgb, var(--today) 35%, var(--paper)); }
 .cells { flex:1; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); }
 .cell,.all-day {
   min-width:0; display:flex; flex-direction:column; gap:2px; padding-block:2px;
 }
 .cell { border-right:1px solid var(--line); }
 .cell:last-child { border-right:0; }
-.cell.empty { background:var(--empty); }
-.today-row .cell.empty { background:color-mix(in srgb, var(--empty) 75%, var(--today)); }
 .all-day { padding-bottom:0; }
 .event {
   display:block; width:100%; text-align:left;
@@ -122,7 +119,7 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 }
 .month-date:last-child { border-right:0; }
 .month-day-header {
-  display:block; height:calc(var(--date-height) + var(--header-lines) * var(--header-line)); background:var(--ahead);
+  display:block; height:calc(var(--date-height) + var(--header-lines) * var(--header-line));
 }
 /* Days gone by turn gray, today is lit from top to bottom, and a disc marks its number. Event colors never change. */
 .month-date.current { color:var(--ink); }
@@ -133,8 +130,7 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .month-day-heading b { display:grid; place-items:center; min-width:21px; height:21px; font-size:12px; }
 .current .month-day-heading b { border-radius:50%; background:var(--accent); color:var(--paper); }
 .month-date.outside { color:var(--muted); }
-.past .month-day-heading b { color:var(--muted); font-weight:500; }
-.current .month-day-header { background:var(--lit); }
+.past .month-day-heading b,.past .day-number,.past .dow { color:var(--muted); font-weight:500; }
 .month-header-event {
   display:block; overflow:hidden; white-space:nowrap; padding-inline:1px; font-size:8px;
   line-height:var(--header-line); font-weight:640;
@@ -144,13 +140,10 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .month-header-event .birthday-mark { width:7px; height:7px; font-size:6px; }
 .month-plot {
   display:block; position:relative; height:var(--plot-height); overflow:hidden;
-  background-color:var(--ahead);
   background-image:linear-gradient(var(--line),var(--line)),linear-gradient(var(--line),var(--line)),linear-gradient(var(--line),var(--line));
   background-repeat:no-repeat; background-size:100% 1px;
   background-position:0 0,0 var(--am-end),0 var(--pm-end);
 }
-.past .month-day-header,.past .month-plot { background-color:var(--past); }
-.current .month-plot { background-color:var(--lit); }
 .month-axis { padding-top:calc(var(--date-height) + var(--header-lines) * var(--header-line)); }
 .month-clock {
   display:grid; grid-template-rows:var(--am-end) calc(var(--pm-end) - var(--am-end)) minmax(0,1fr);
@@ -171,11 +164,10 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 }
 .year { --line:10px; }
 .year-head,.year-week { display:grid; grid-template-columns:32px repeat(7,minmax(0,1fr)); width:100%; }
-.year-head { color:var(--muted); font-size:9px; font-weight:650; line-height:14px; text-align:center; text-transform:uppercase; }
+.year-head { color:var(--muted); font-size:9px; font-weight:650; line-height:14px; text-align:center; }
 .year-week { grid-template-rows:repeat(var(--lines),var(--line)); }
 .year-month { grid-row:1 / -1; padding-inline-start:5px; text-align:left; font-size:11px; font-weight:750; line-height:var(--line); white-space:nowrap; }
 .year-day { grid-row:1 / -1; display:grid; place-items:center; min-width:0; --edge:color-mix(in srgb,var(--muted) 45%,var(--paper)); }
-.year-day.weekend { background:var(--band); }
 .year-day.month-top { box-shadow:inset 0 1px var(--edge); }
 /* The last days of the year close the last month. */
 .year-day.year-foot { box-shadow:inset 0 -1px var(--edge); }
@@ -190,7 +182,11 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 }
 .year-bar.begins { border-start-start-radius:5px; border-end-start-radius:5px; }
 .year-bar.ends { border-start-end-radius:5px; border-end-end-radius:5px; }
-.year-today { grid-row:1 / -1; z-index:2; border:1.5px solid var(--ink); border-radius:3px; }
+.year-today { grid-row:1 / -1; border:1.5px solid var(--accent); border-radius:3px; z-index:2; box-shadow:0 0 0 1px var(--paper), inset 0 0 0 1px var(--paper); }
+/* Background tells time, in every view: gone, today, ahead. Weekends, empty hours and headings carry no shade of their own. */
+.past { background:var(--past); }
+.now { background:var(--lit); }
+.ahead { background:var(--ahead); }
 dialog {
   position:fixed; width:min(440px, calc(100% - 16px)); max-width:100%; max-height:85dvh;
   padding:15px; border:1px solid var(--line); border-radius:8px; background:var(--paper);

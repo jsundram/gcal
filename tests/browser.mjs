@@ -81,6 +81,21 @@ try {
         assert.equal(await rows.count(), 53);
         // 2026 ends on a Thursday: the line runs below 4 days, then steps up over the 3 that belong to 2027.
         assert.equal(await page.locator(".year-day.year-foot").count(), 4);
+        // The background tells time alike in every view, and weekends have none of their own.
+        const grounds = () => page.evaluate(() => Object.fromEntries(["past", "now", "ahead"].map(time => {
+          const colors = new Set([...document.querySelectorAll(`#app .${time}`)].map(day => getComputedStyle(day).backgroundColor));
+          return [time, [...colors].join()];
+        })));
+        const inYear = await grounds();
+        assert.equal(new Set(Object.values(inYear)).size, 3);
+        await page.getByRole("button", { name: "Month", exact: true }).click();
+        assert.deepEqual(await grounds(), inYear);
+        await page.getByRole("button", { name: "Day", exact: true }).click();
+        assert.equal(await page.locator(".scroll").evaluate(day => getComputedStyle(day).backgroundColor), inYear.now);
+        await page.getByRole("button", { name: "Week", exact: true }).click();
+        const inWeek = await grounds();
+        assert.deepEqual([inWeek.now, inWeek.ahead], [inYear.now, inYear.ahead]);
+        await page.getByRole("button", { name: "Year", exact: true }).click();
         assert.equal(await rows.last().locator(".month-top").count(), 3);
         assert.equal(await rows.last().locator(".month-side").count(), 1);
         assert.ok(await page.locator(".scroll").evaluate(el => el.scrollHeight <= el.clientHeight));
