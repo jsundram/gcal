@@ -28,20 +28,41 @@ flock -w 120 9 || exit 0
 
 tmp=$(mktemp -d "$run/ai-log.XXXXXX") || exit 0
 trap 'rm -rf "$tmp"' EXIT
-name=$(basename "$transcript" .jsonl).jsonl.gz.cms
-gzip -c "$transcript" > "$tmp/t.gz" &&
-    openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$tmp/t.gz" -out "$tmp/$name" "$cert" || {
+mkdir "$tmp/out" || exit 0
+# zstd's long window finds what repeats far apart in a transcript, which
+# gzip's 32 KB window can't: half the size, as fast. gzip where there's no zstd.
+if command -v zstd >/dev/null; then
+    ext=zst; squeeze() { zstd -q -3 --long=27 -T0 -c "$1"; }
+else
+    ext=gz; squeeze() { gzip -c "$1"; }
+fi
+name=$(basename "$transcript" .jsonl).jsonl.$ext.cms
+squeeze "$transcript" > "$tmp/t.z" &&
+    openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$tmp/t.z" -out "$tmp/out/$name" "$cert" || {
     echo "$(date -u +%FT%TZ) $id: couldn't encrypt; pushed nothing" >&2
     exit 0
 }
+# GitHub refuses a file over 100 MB (screenshots barely compress), so one
+# over 45 MB goes up in parts, <name>.aaa, .aab, …, which cloud.py joins in order.
+if [ "$(wc -c < "$tmp/out/$name")" -gt 47185920 ]; then
+    split -b 45m -a 3 "$tmp/out/$name" "$tmp/out/$name." && rm "$tmp/out/$name" || {
+        echo "$(date -u +%FT%TZ) $id: couldn't split; pushed nothing" >&2
+        exit 0
+    }
+fi
 
-# A commit with no parent holding just this file, made without touching the
+# A commit with no parent holding just these files, made without touching the
 # checkout; each push replaces the last, so GitHub keeps one copy.
 export GIT_AUTHOR_NAME=ai-log GIT_AUTHOR_EMAIL=ai-log@localhost
 export GIT_COMMITTER_NAME=ai-log GIT_COMMITTER_EMAIL=ai-log@localhost
-cd "$dir" &&
-    blob=$(git hash-object -w "$tmp/$name") &&
-    tree=$(printf '100644 blob %s\t%s\n' "$blob" "$name" | git mktree) &&
+listed() {
+    for f in "$tmp"/out/*; do
+        blob=$(git hash-object -w "$f") || return 1
+        printf '100644 blob %s\t%s\n' "$blob" "$(basename "$f")" >> "$tmp/tree"
+    done
+}
+cd "$dir" && listed &&
+    tree=$(git mktree < "$tmp/tree") &&
     commit=$(git commit-tree "$tree" -m "ai-log transcript $id [skip ci]") &&
     git push -q --force origin "$commit:refs/heads/transcripts/$id" ||
     echo "$(date -u +%FT%TZ) $id: push failed" >&2
