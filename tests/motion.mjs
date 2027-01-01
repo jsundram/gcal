@@ -120,6 +120,21 @@ const checks = {
     assert.equal(day.scrolls, false);
     await done();
   },
+  async "a long panel can always be closed"() {
+    const { page, done } = await open({ size: [375, 420], reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.evaluate(() => {
+      const dialog = document.querySelector("#settings");
+      dialog.append(...Array.from({ length: 40 }, () => Object.assign(document.createElement("p"), { textContent: "Example calendar" })));
+      dialog.scrollTop = dialog.scrollHeight;
+      if (dialog.scrollTop < 100) throw new Error("the panel does not scroll");
+      const { x, y, width, height } = dialog.querySelector(".dialog-nav button").getBoundingClientRect();
+      if (!document.elementFromPoint(x + width / 2, y + height / 2)?.closest(".dialog-nav")) throw new Error("the close button is out of reach");
+    });
+    await page.getByRole("button", { name: "Close settings" }).click();
+    assert.equal(await page.locator("#settings").evaluate(dialog => dialog.open), false);
+    await done();
+  },
   async "a move back returns to where the view was scrolled"() {
     const { page, tap, rest, done } = await open({ size: [375, 420] });
     const top = await page.locator("#scroll").evaluate(scroll => { scroll.scrollTop = 120; return scroll.scrollTop; });
