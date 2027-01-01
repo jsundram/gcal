@@ -14,13 +14,13 @@ Tap an event on a calendar you own, then tap one of that calendar’s saved labe
 
 ## Widget
 
-`widget/` holds **gcal Today**, a Home Screen and Lock Screen widget that runs in the Claude app. It opens on what is left of today, and the arrows go to the days ahead, one day to a page. All events of a page look alike, on a band of their label's exact color that runs to the widget's edges. Together they form 1 shape: round where the day's events begin and end, straight where free time cuts it or where a part of the day is over. All-day events come first and show no time. A band's height follows how long the event lasts, and with room to spare it stands lower the later in the day it is. An event of 2 or more days shows on its first day. While it is under way, today's page shows only its initial, which opens it. Tap an event for its details and its calendar's color labels. iOS cannot open a Home Screen web app from a link, so all of this happens in the widget. It reads `/api/widget` on the mini, so it has the app's label and calendar colors, and needs Tailscale to refresh. It shows the calendars that are checked in Google Calendar, since the app's own choices stay on each device. Claude widgets can only reach port 443, so the mini also serves the API at `/gcal`:
+`widget/` holds **gcal Today**, a Home Screen and Lock Screen widget that runs in the Claude app. It opens on what is left of today, and the arrows go to the days ahead, one day to a page. All events of a page look alike, on a band of their label's exact color that runs to the widget's edges. Together they form 1 shape: round where the day's events begin and end, straight where free time cuts it or where a part of the day is over. All-day events come first and show no time. A band's height follows how long the event lasts, and with room to spare it stands lower the later in the day it is. An event of 2 or more days shows on its first day. While it is under way, today's page shows only its initial, which opens it. Tap an event for its details and its calendar's color labels. iOS cannot open a Home Screen web app from a link, so all of this happens in the widget. It reads `/api/widget` on the mini, so it has the app's label and calendar colors, and needs Tailscale to refresh. It shows the calendars chosen in the app's Settings. Claude widgets can only reach port 443, so the mini also serves the API at `/gcal`:
 
 ```sh
 tailscale serve --bg --https=443 --set-path=/gcal http://127.0.0.1:8795
 ```
 
-The widget runtime takes one file with no imports, so `widget.js` copies rules from `calendar-model.js`. `tests/widget.test.js` checks that they agree. This directory is the source. To publish a change, ask Claude to update the gcal Today widget from it. GitHub Pages does not serve these files.
+The widget runtime takes one file with no imports, so `npm run widget` copies the rules it shares with the app from `calendar-model.js` into `widget.js`. `npm test` and CI fail while the copy is out of date. It needs only Node, so it works the same on a Mac and in a cloud session, and the mini is not involved. This directory is the source. To publish a change, ask Claude to update the gcal Today widget from it. GitHub Pages does not serve these files.
 
 ## Google OAuth setup
 
@@ -57,6 +57,7 @@ curl -H 'Origin: https://jsundram.github.io' https://mini.tail8b0808.ts.net:9443
 ```sh
 git config core.hooksPath .githooks
 npm run dev                         # http://127.0.0.1:8000/
+npm run widget                      # copy the app's rules into the widget after changing them
 npm test                            # model, OAuth/API, install and service-worker tests
 npm install --prefix /tmp/gcal-browser playwright-core
 GCAL_PLAYWRIGHT=/tmp/gcal-browser/node_modules/playwright-core/index.mjs \

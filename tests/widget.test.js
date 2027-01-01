@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { addDays, compactTime, dateKey, localDate, normalize, parseTimePrefix } from "../calendar-model.js";
+import { addDays, birthdayGroups, compactTime, dateKey, localDate, normalize, parseTimePrefix } from "../calendar-model.js";
+import { withSharedRules } from "../scripts/widget-rules.mjs";
 
-// The widget runtime takes 1 file with no imports, so widget.js copies the model's rules. These tests hold the copies to the originals.
+// The widget runtime takes 1 file with no imports, so a script copies the model's rules into widget.js. These tests fail while the copy is out of date.
 const source = readFileSync(new URL("../widget/widget.js", import.meta.url), "utf8");
-const load = extra => vm.runInNewContext(`let widget;${source};({ widget, parseTimePrefix, rowsOf, agenda, timeOf, birthdayName, spread, fit, grow, DENSE })`, { Intl, Date, ...extra });
-const { widget, parseTimePrefix: parse, rowsOf, agenda, timeOf, birthdayName } = load();
+const load = extra => vm.runInNewContext(`let widget;${source};({ widget, parseTimePrefix, rowsOf, agenda, timeOf, spread, fit, grow, DENSE })`, { Intl, Date, ...extra });
+const { widget, parseTimePrefix: parse, rowsOf, agenda, timeOf } = load();
 const plain = value => JSON.parse(JSON.stringify(value));
 
 const day = dateKey(), at = (hour, minute = 0, key = day) => { const d = localDate(key); d.setHours(hour, minute); return d.toISOString(); };
@@ -15,9 +16,15 @@ const timed = (summary, from, to, more) => ({ id: summary, summary, start: { dat
 const dated = (summary, days = 1, more) => ({ id: summary, summary, start: { date: day }, end: { date: addDays(day, days) }, ...more });
 const rows = events => plain(rowsOf({ events }));
 
-test("the duplicate rules are the app's, word for word", () => {
-  const block = text => /\/\/ <duplicates>[\s\S]+\/\/ <\/duplicates>/.exec(text)[0];
-  assert.equal(block(source), block(readFileSync(new URL("../calendar-model.js", import.meta.url), "utf8")));
+test("the widget has the app's rules as they are now", () => {
+  const model = readFileSync(new URL("../calendar-model.js", import.meta.url), "utf8");
+  assert.ok(withSharedRules(source, model) === source, "widget/widget.js is out of date: run `npm run widget`, then publish the widget");
+  assert.ok(withSharedRules(source, model.replace("const DULL", "const DULLER")) !== source, "a changed rule goes unnoticed");
+  assert.throws(() => withSharedRules(source, model.replaceAll("<shared>", "")), /shared/);
+  assert.throws(() => withSharedRules(source, model.replace("// </shared>", "")), /not closed/);
+});
+
+test("repeated events show once", () => {
   const shown = rows([timed("Dinner at Example Cafe", 19, 21), timed("Reservation at Example Cafe", 19, 20), timed("6pm The Lantern Room", 8, 9), timed("Swim", 8, 9)]);
   assert.deepEqual(shown.map(({ t }) => t).sort(), ["Dinner at Example Cafe", "Lantern Room", "Swim"]);
 });
@@ -203,9 +210,19 @@ test("the small widget reaches all 24 colors", () => {
   assert.deepEqual(plain(all), labels.c.map(l => l.i));
 });
 
-test("birthdays shorten and copies merge", () => {
-  assert.deepEqual(["Ana Lopez birthday", "Ana’s birthday", "Ana Lopez (1990)", "Happy birthday", "Birthday party", "Room 5 birthday"].map(birthdayName), ["Ana", "Ana", "Ana", null, null, null]);
-  assert.deepEqual(rows([dated("Ana Lopez birthday"), dated("Ana (1990)")]).map(e => e.t), ["Ana 🧁"]);
+test("birthdays shorten, and copies merge as in the app", () => {
+  const cases = [["Ana Lopez birthday", "Ana Lopez (1990)"], ["Ana Lopez birthday", "Ana Smith birthday"], ["Jennifer Smith’s birthday", "Jen Smith (1990)"], ["Ana Lopez (1990)", "Ana Lopez (2001)"],
+    ["~~Ana Lopez birthday~~", "Ana Lopez (1990)"], ["Ana’s birthday"], ["Happy birthday"], ["Birthday party"], ["Room 5 birthday"]];
+  for (const titles of cases) {
+    const events = titles.map(title => ({ ...dated(title), calendarId: "c" }));
+    const list = normalize(events, [{ id: "c" }], null, { start: day, end: addDays(day, 1) }).get(day), groups = birthdayGroups(list);
+    const app = list.filter(e => (groups.get(e)?.events[0] ?? e) === e).map(e => (groups.has(e) ? groups.get(e).first + " 🧁" : e.title));
+    assert.deepEqual(rows(events).map(e => e.t).sort(), app.sort(), titles.join(" + "));
+  }
+  const names = (...titles) => rows(titles.map(title => dated(title))).map(e => e.t);
+  assert.deepEqual(names(...cases[0]), ["Ana 🧁"]);
+  assert.deepEqual(names(...cases[1]), ["Ana 🧁", "Ana 🧁"]);
+  assert.deepEqual(names(...cases[2]), ["Jen 🧁"]);
 });
 
 test("the agenda drops what is over and names each event once", () => {

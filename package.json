@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js && node scripts/sw.test.mjs && node scripts/installHint.test.mjs && python3 scripts/sw-lint.py && python3 scripts/sw-lint.test.py",
+    "widget": "node scripts/widget-rules.mjs",
     "dev": "python3 -m http.server 8000 --bind 127.0.0.1"
   }
 }

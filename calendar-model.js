@@ -67,6 +67,7 @@ export function keysBetween(start, end) {
   return keys;
 }
 
+// <shared> with widget/widget.js. Run `npm run widget` after a change.
 const clockPrefix = /^(\d{1,2})(?:(:)(\d{2})|(\d{2}))?(\s*\?)?(?:\s*([ap])\.?\s*m\.?)?(\s*\?)?(?=\s|$|[:–—,-])/i;
 const dayMinutes = 24 * 60;
 
@@ -109,6 +110,7 @@ export function parseTimePrefix(title, reference = 9 * 60) {
   const minutes = start.options.sort((a, b) => distance(a) - distance(b))[0];
   return { minutes, tentative: start.tentative, title: clean(start.rest) };
 }
+// </shared>
 
 export function compactTime(minutes, tentative = false) {
   const hour = Math.floor(minutes / 60) % 12 || 12;
@@ -180,9 +182,10 @@ export function eventColor(event, calendar, colors) {
   ].find(hex) || "#647786";
 }
 
+// <shared>
 export const plainTitle = title => title.replace(/~~([\s\S]+?)~~/g, "$1");
 
-export function birthdayInfo(event) {
+function birthdayInfo(event) {
   if (!event.allDay || event.continuation) return null;
   const title = plainTitle(event.title);
   const match = /^(.*?)(?:\s+birthday(?:\s+\([^)]*\))?|\s+\((\d{4})\))$/iu.exec(title);
@@ -196,6 +199,28 @@ export function birthdayInfo(event) {
   const person = [given === "jen" ? "jennifer" : given, ...rest.map(canonical)].join(" ");
   return { first, year: match[2], key: JSON.stringify([person, title !== event.title]) };
 }
+
+// Maps each birthday of a day to its person's group: the shortest first name, and the entries in order. The first one stands for all.
+export function birthdayGroups(events) {
+  const people = new Map(), groups = new Map();
+  for (const event of events) {
+    const birthday = birthdayInfo(event);
+    if (!birthday) continue;
+    const { first, year, key } = birthday, samePerson = people.get(key) || [];
+    const matches = samePerson.filter(group => !group.year || !year || group.year === year);
+    let [group] = matches;
+    if (matches.length !== 1) {
+      group = { first, year, events: [] };
+      people.set(key, [...samePerson, group]);
+    }
+    group.year ||= year;
+    if (first.length < group.first.length) group.first = first;
+    group.events.push(event);
+    groups.set(event, group);
+  }
+  return groups;
+}
+// </shared>
 
 const lasting = event => event.allDay
   ? event.end?.date > addDays(event.first, 1)
@@ -236,7 +261,7 @@ export function yearSummary(groups, today) {
   return { members, spans: spans.sort((a, b) => a.from.localeCompare(b.from) || b.to.localeCompare(a.to)), colors };
 }
 
-// <duplicates> widget/widget.js carries this block word for word.
+// <shared>
 // Words that many unrelated events share, so they say nothing about which event this is.
 const DULL = new Set(("the and for with from our stay reservation flight train trip breakfast brunch lunch dinner supper coffee drinks call meeting meet chat "
   + "visit visiting appointment birthday bday party concert rehearsal lesson session festival music chamber quartet quartets weekend weekly min minutes pick pickup drop").split(" "));
@@ -273,7 +298,7 @@ function isDuplicate(a, b) {
 }
 
 // Maps each repeated item to the one that stands for it: the owner's before Gmail's, then a labeled, longer or placed one.
-function findDuplicates(items) {
+export function findDuplicates(items) {
   const automatic = ({ title }) => /^(?:(?:Flight|Train) to|(?:Reservation|Stay) at) /.test(title);
   const ranks = [item => !automatic(item), item => Boolean(item.label), item => item.end - item.start, item => Boolean(item.place), item => item.title.length];
   const ranked = [...items].sort((a, b) => ranks.reduce((order, rank) => order || rank(b) - rank(a), 0));
@@ -286,9 +311,8 @@ function findDuplicates(items) {
 }
 
 // Compact views drop opening words that carry nothing. Details keep the whole title.
-const shortTitle = title => title.replace(/^(~~)?(?:(?:stay|reservation) at )?(?:the )?(?=\S)/i, "$1");
-// </duplicates>
-export { findDuplicates, shortTitle };
+export const shortTitle = title => title.replace(/^(~~)?(?:(?:stay|reservation) at )?(?:the )?(?=\S)/i, "$1");
+// </shared>
 
 export function normalize(events, calendars, colors, range) {
   const byId = new Map(calendars.map(calendar => [calendar.id, calendar]));

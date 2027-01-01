@@ -1,4 +1,4 @@
-import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays, birthdayInfo, isAppointment, plainTitle, shortTitle, yearSummary, elasticDay, sideBySide } from "./calendar-model.js";
+import { bands, compactTime, fullTime, localDate, dateKey, keysBetween, addDays, birthdayGroups, isAppointment, plainTitle, shortTitle, yearSummary, elasticDay, sideBySide } from "./calendar-model.js";
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dateTitle = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -24,29 +24,12 @@ function appendTitle(target, title, prefix = "") {
 }
 
 function displayEvents(events = []) {
-  const birthdays = new Map();
-  const visible = [];
-  for (const event of events) {
-    const birthday = birthdayInfo(event);
-    if (!birthday) {
-      visible.push(event);
-      continue;
-    }
-    const samePerson = birthdays.get(birthday.key) || [];
-    const matches = samePerson.filter(group => !group.year || !birthday.year || group.year === birthday.year);
-    if (matches.length === 1) {
-      const group = matches[0];
-      group.year ||= birthday.year;
-      group.event.birthdayCopies.push(event);
-      if (birthday.first.length < group.event.birthdayName.length) group.event.birthdayName = birthday.first;
-    } else {
-      const display = { ...event, birthdayName: birthday.first, birthdayCopies: [] };
-      samePerson.push({ event: display, year: birthday.year });
-      birthdays.set(birthday.key, samePerson);
-      visible.push(display);
-    }
-  }
-  return visible;
+  const birthdays = birthdayGroups(events);
+  return events.flatMap(event => {
+    const group = birthdays.get(event);
+    if (!group) return event;
+    return group.events[0] === event ? { ...event, birthdayName: group.first, birthdayCopies: group.events.slice(1) } : [];
+  });
 }
 
 function appendEventName(target, event, prefix = "", whole = false) {

@@ -1,5 +1,5 @@
 // gcal's day view: what is left of today. The arrows go to the days ahead.
-// Title times, birthdays, strikes and duplicates follow calendar-model.js in jsundram/gcal; tests/widget.test.js there holds the two together.
+// Title times, birthdays, strikes and duplicates come from calendar-model.js in jsundram/gcal; `npm run widget` there copies them in.
 const API = "https://mini.tail8b0808.ts.net/gcal/api/", DAY = 86400000, HOUR = 3600000, EVERY = 30, DAYS = 7, KEEP = 60;
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" }, LEFT = { maxWidth: "infinity", frameAlign: "leading" }, P = { privacy: true };
 const ground = { light: "#D9DCD6", dark: "#0C0D0E" }, head = { light: "#FDFCFA", dark: "#26292C" }, ink = { light: "#202629", dark: "#EFF2EF" }, muted = { light: "#5B666B", dark: "#ADB7B8" };
@@ -9,37 +9,88 @@ const accent = { light: "#255B87", dark: "#A4C8E9" };
 const lum = c => [1, 3, 5].reduce((n, i, j) => { const v = parseInt(c.slice(i, i + 2), 16) / 255; return n + [0.2126, 0.7152, 0.0722][j] * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
 const inkOn = c => (lum(c) > 0.19 ? "#14181A" : "#FFFFFF");
 
+// <shared> Made from calendar-model.js by scripts/widget-rules.mjs. Change it there.
 const clockPrefix = /^(\d{1,2})(?:(:)(\d{2})|(\d{2}))?(\s*\?)?(?:\s*([ap])\.?\s*m\.?)?(\s*\?)?(?=\s|$|[:–—,-])/i;
-const readClock = text => {
+const dayMinutes = 24 * 60;
+
+function readClock(text) {
   const named = /^(noon|midnight)(\?)?(?=\s|$|[:–—,-])/i.exec(text);
-  if (named) return { options: [named[1].toLowerCase() === "noon" ? 720 : 0], explicit: true, tentative: !!named[2], rest: text.slice(named[0].length) };
+  if (named) return {
+    options: [named[1].toLowerCase() === "noon" ? 720 : 0],
+    explicit: true, tentative: Boolean(named[2]), rest: text.slice(named[0].length),
+  };
   const match = clockPrefix.exec(text);
   if (!match) return null;
-  const [, hours, colon, minutes, compact, before, meridiem, after] = match, hour = +hours, minute = +(minutes || compact || 0);
+  const [, hours, colon, minutes, compact, before, meridiem, after] = match;
+  const hour = Number(hours);
+  const minute = Number(minutes || compact || 0);
   if (minute > 59 || (meridiem ? hour < 1 || hour > 12 : hour > 23 || compact)) return null;
   const am = (hour % 12) * 60 + minute;
-  const options = meridiem ? [am + (meridiem.toLowerCase() === "p" ? 720 : 0)] : hour === 0 || hour > 12 || (colon && hours.startsWith("0")) ? [hour * 60 + minute] : [am, am + 720];
-  return { options, explicit: !!(meridiem || colon), tentative: !!(before || after), rest: text.slice(match[0].length) };
-};
-const parseTimePrefix = (title, reference = 540) => {
+  const options = meridiem ? [am + (meridiem.toLowerCase() === "p" ? 720 : 0)]
+    : hour === 0 || hour > 12 || (colon && hours.startsWith("0")) ? [hour * 60 + minute] : [am, am + 720];
+  return { options, explicit: Boolean(meridiem || colon), tentative: Boolean(before || after), rest: text.slice(match[0].length) };
+}
+
+function parseTimePrefix(title, reference = 9 * 60) {
   const start = readClock(title.trimStart());
   if (!start) return null;
-  const separator = /^\s*(?:[-–—]|to\b)\s*(?=\d|noon\b|midnight\b)/i.exec(start.rest), end = separator && readClock(start.rest.slice(separator[0].length));
-  const clean = rest => rest.replace(/^\s*[:–—,-]?\s*/, "").trim(), distance = value => Math.abs(value - reference);
+  const separator = /^\s*(?:[-–—]|to\b)\s*(?=\d|noon\b|midnight\b)/i.exec(start.rest);
+  const end = separator ? readClock(start.rest.slice(separator[0].length)) : null;
+  const clean = rest => rest.replace(/^\s*[:–—,-]?\s*/, "").trim();
+  const distance = value => Math.abs(value - reference);
   if (end && (start.explicit || end.explicit)) {
-    const [range] = start.options.flatMap(minutes => end.options.map(last => ({ minutes, endMinutes: last < minutes ? last + 1440 : last })))
-      .sort((a, b) => (a.endMinutes - a.minutes) - (b.endMinutes - b.minutes) || distance(a.minutes) - distance(b.minutes));
-    return { ...range, tentative: start.tentative || end.tentative, title: clean(end.rest) };
+    const ranges = start.options.flatMap(minutes => end.options.map(last => ({
+      minutes, endMinutes: last < minutes ? last + dayMinutes : last,
+    })));
+    // The shortest valid interval determines an omitted AM/PM. A recorded start
+    // breaks ties between two otherwise identical half-day intervals.
+    ranges.sort((a, b) => (a.endMinutes - a.minutes) - (b.endMinutes - b.minutes)
+      || distance(a.minutes) - distance(b.minutes));
+    return { ...ranges[0], tentative: start.tentative || end.tentative, title: clean(end.rest) };
   }
   if (!start.explicit) return null;
-  return { minutes: start.options.sort((a, b) => distance(a) - distance(b))[0], tentative: start.tentative, title: clean(start.rest) };
-};
-const birthdayName = title => {
-  const match = /^(.*?)(?:\s+birthday(?:\s+\([^)]*\))?|\s+\((\d{4})\))$/iu.exec(title), name = match?.[1].trim().replace(/['’]s$/iu, "");
-  return name && /^\p{L}[\p{L}\p{M}.'’ -]*$/u.test(name) && !/^(birthday|happy)\b/iu.test(name) ? name.split(/\s+/)[0] : null;
-};
+  const minutes = start.options.sort((a, b) => distance(a) - distance(b))[0];
+  return { minutes, tentative: start.tentative, title: clean(start.rest) };
+}
 
-// <duplicates> widget/widget.js carries this block word for word.
+const plainTitle = title => title.replace(/~~([\s\S]+?)~~/g, "$1");
+
+function birthdayInfo(event) {
+  if (!event.allDay || event.continuation) return null;
+  const title = plainTitle(event.title);
+  const match = /^(.*?)(?:\s+birthday(?:\s+\([^)]*\))?|\s+\((\d{4})\))$/iu.exec(title);
+  if (!match) return null;
+  const name = match[1].trim().replace(/['’]s$/iu, "");
+  if (!/^\p{L}[\p{L}\p{M}.'’ -]*$/u.test(name)) return null;
+  const [first, ...rest] = name.split(/\s+/);
+  if (/^(birthday|happy)$/iu.test(first)) return null;
+  const canonical = word => word.normalize("NFC").toLowerCase().replaceAll("’", "'");
+  const given = canonical(first);
+  const person = [given === "jen" ? "jennifer" : given, ...rest.map(canonical)].join(" ");
+  return { first, year: match[2], key: JSON.stringify([person, title !== event.title]) };
+}
+
+// Maps each birthday of a day to its person's group: the shortest first name, and the entries in order. The first one stands for all.
+function birthdayGroups(events) {
+  const people = new Map(), groups = new Map();
+  for (const event of events) {
+    const birthday = birthdayInfo(event);
+    if (!birthday) continue;
+    const { first, year, key } = birthday, samePerson = people.get(key) || [];
+    const matches = samePerson.filter(group => !group.year || !year || group.year === year);
+    let [group] = matches;
+    if (matches.length !== 1) {
+      group = { first, year, events: [] };
+      people.set(key, [...samePerson, group]);
+    }
+    group.year ||= year;
+    if (first.length < group.first.length) group.first = first;
+    group.events.push(event);
+    groups.set(event, group);
+  }
+  return groups;
+}
+
 // Words that many unrelated events share, so they say nothing about which event this is.
 const DULL = new Set(("the and for with from our stay reservation flight train trip breakfast brunch lunch dinner supper coffee drinks call meeting meet chat "
   + "visit visiting appointment birthday bday party concert rehearsal lesson session festival music chamber quartet quartets weekend weekly min minutes pick pickup drop").split(" "));
@@ -90,7 +141,7 @@ function findDuplicates(items) {
 
 // Compact views drop opening words that carry nothing. Details keep the whole title.
 const shortTitle = title => title.replace(/^(~~)?(?:(?:stay|reservation) at )?(?:the )?(?=\S)/i, "$1");
-// </duplicates>
+// </shared>
 
 // Days are whole numbers in the iPhone's own zone, as in the app.
 const dayOf = ms => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
@@ -107,7 +158,7 @@ const normalize = e => {
   const d = isDate ? dateDay(e.start.date) : dayOf(from), until = isDate && e.end?.date ? dateDay(e.end.date) : d + 1, clock = new Date(from);
   const parsed = !isDate || until === d + 1 ? parseTimePrefix(plain, isDate ? undefined : clock.getHours() * 60 + clock.getMinutes()) : null;
   const base = { d, x: !!struck, q: e.status === "tentative" || e.reply === "tentative" || !!parsed?.tentative, c: /^#[\da-f]{6}$/i.test(e.color) ? e.color : "#647786", l: String(e.location ?? "").split(/[\n,]/)[0].slice(0, 60), i: e.id, k: e.calendarId, g: e.etag, s: e.labelId, w: !!e.editable, m: plainText(e.description) };
-  const name = isDate && birthdayName(plain), t = (parsed ? parsed.title || "(Untitled event)" : name ? name + " 🧁" : plain).replace(/~~([\s\S]+?)~~/g, "$1").replace(/\s+/g, " ").slice(0, 120);
+  const t = plainTitle(parsed ? parsed.title || "(Untitled event)" : plain).replace(/\s+/g, " ").slice(0, 120);
   if (isDate && !parsed) return { ...base, t, u: Math.max(until, d + 1) };
   const a = parsed ? atClock(d, parsed.minutes) : from, b = parsed?.endMinutes != null ? atClock(d, parsed.endMinutes) : to > from ? a + to - from : a;
   if (parsed) base.o = isDate ? [] : [from, to];
@@ -115,11 +166,12 @@ const normalize = e => {
 };
 const rowsOf = d => {
   if (!Array.isArray(d?.events)) throw new Error("the mini gave another shape");
-  const seen = new Set();
-  const items = d.events.map(raw => ({ raw, e: normalize(raw) })).filter(({ e }) => e && !(e.t.endsWith("🧁") && (seen.has(e.d + e.t) || !seen.add(e.d + e.t))))
-    .map(({ raw, e }) => ({ e, title: e.a == null ? String(raw.summary ?? "") : e.t, allDay: e.a == null, place: raw.location, label: e.s, start: e.a ?? atClock(e.d), end: e.a == null ? atClock(e.u) : e.b }));
-  const repeated = findDuplicates(items);
-  return items.filter(item => !repeated.has(item)).map(({ e }) => ({ ...e, t: shortTitle(e.t) }));
+  const items = d.events.map(raw => ({ raw, e: normalize(raw) })).filter(({ e }) => e)
+    .map(({ raw, e }) => ({ e, title: e.a == null ? String(raw.summary ?? "").trim() : e.t, allDay: e.a == null, place: raw.location, label: e.s, start: e.a ?? atClock(e.d), end: e.a == null ? atClock(e.u) : e.b }));
+  const repeated = findDuplicates(items), days = new Map(items.map(({ e }) => [e.d, items.filter(item => item.e.d === e.d && !repeated.has(item))]));
+  const birthdays = new Map([...days.values()].flatMap(list => [...birthdayGroups(list)]));
+  return items.filter(item => !repeated.has(item) && (birthdays.get(item)?.events[0] ?? item) === item)
+    .map(item => ({ ...item.e, t: birthdays.has(item) ? birthdays.get(item).first + " 🧁" : shortTitle(item.e.t) }));
 };
 const ends = e => (e.a == null ? atClock(e.u) : e.b > e.a ? e.b : e.a + HOUR);
 // An event over days, such as a trip. It stands on its first day; after that it is no news, and today shows only its initial.
