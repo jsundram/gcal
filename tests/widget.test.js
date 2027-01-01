@@ -104,6 +104,32 @@ test("each page is 1 day, today comes first, and the arrows reach every event", 
   }
 });
 
+test("a tap opens the event under it, and never covers the words of another", () => {
+  const { areas } = vm.runInNewContext(`let widget;${source};({ areas })`, { Intl, Date });
+  const row = (h, before = 0, lines = 1) => ({ h, before, lines, k: { line: 16 } });
+  const shape = rows => plain(areas(rows)).map(({ rows, from, to }) => [rows.length, from, to]);
+  // A holiday above a long afternoon, and below one.
+  assert.deepEqual(shape([row(20), row(84)]), [[1, 0, 32], [1, 32, 104]]);
+  assert.deepEqual(shape([row(84), row(20)]), [[1, 0, 72], [1, 72, 104]]);
+  // Free time goes first.
+  assert.deepEqual(shape([row(20), row(40, 30)]), [[1, 0, 32], [1, 50, 90]]);
+  assert.deepEqual(shape([row(20, 40), row(40)]), [[1, 28, 60], [1, 60, 100]]);
+  // No neighbor can spare it, so they share.
+  assert.deepEqual(shape([row(20), row(20), row(20)]), [[3, 0, 60]]);
+  assert.deepEqual(shape([row(20), row(40, 0, 2)]), [[2, 0, 60]]);
+  for (let round = 0, seed = 7; round < 400; round++) {
+    const next = n => (seed = seed * 48271 % 2147483647) % n;
+    const rows = Array.from({ length: 1 + next(6) }, (_, i) => { const lines = 1 + next(2); return row(lines * 16 + next(50), i ? next(3) * next(20) : 0, lines); });
+    const found = plain(areas(rows)), all = found.flatMap(area => area.rows);
+    assert.equal(all.length, rows.length);
+    found.forEach((area, i) => {
+      assert.ok(!i || area.from >= found[i - 1].to);
+      if (found.length > 1) assert.ok(area.to - area.from >= 32);
+      for (const r of area.rows) { const middle = r.top + r.h / 2, words = r.lines * 16 / 2; assert.ok(middle - words >= area.from - 1 && middle + words <= area.to + 1); }
+    });
+  }
+});
+
 test("a trip under way is only an initial, and only today", () => {
   const nodes = Object.fromEntries(["VStack", "HStack", "ZStack", "Rectangle", "Path", "Icon", "Button", "Text"].map(type => [type, (...args) => ({ type, args: args.flat(Infinity).filter(Boolean) })]));
   const { widget } = load(nodes), isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);

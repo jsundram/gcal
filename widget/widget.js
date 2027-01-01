@@ -97,7 +97,7 @@ const dayOf = ms => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d
 const dateDay = date => Date.parse(date + "T00:00Z") / DAY;
 const atClock = (day, minutes = 0) => { const d = new Date(day * DAY); return +new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, minutes); };
 const say = (day, locale, options) => new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(day * DAY);
-const plainText = s => String(s ?? "").replace(/<br\s*\/?>|<\/p>/gi, " ").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().slice(0, 240);
+const plainText = s => String(s ?? "").replace(/<br\s*\/?>|<\/p>/gi, " ").replace(/<\/?[a-z][\w:-]*(?:\s[^<>]*)?\/?>/gi, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().slice(0, 240);
 
 // One event as shown: d first day, u day after the last, a and b its times in ms (none for all day).
 const normalize = e => {
@@ -208,13 +208,39 @@ const pageName = (ctx, { day, list }) => {
     VStack({ align: "leading", spacing: 0, ...LEFT }, t(say(day, ctx.locale, { weekday: small ? "short" : "long" }), { color: day === today ? accent : ink, height: LINE, minScale: 0.8, ...LEFT }), t(about, { weight: "regular", color: muted, height: LINE, minScale: 0.8, ...LEFT }))];
 };
 
-// A tap needs 32 points. On a full day rows are half that, so neighbors share one, which opens the first of them; the arrow there goes on to the next.
+// A tap needs 32 points. A thinner row borrows them from the free time around it, then from a neighbor that keeps 32 itself and all its words.
+// Only rows with no such neighbor share a tap, which opens the first of them; the arrow there goes on to the next.
+const TAP = 32, spare = r => Math.max(0, Math.floor(Math.min(r.h - TAP, (r.h - r.lines * r.k.line - (r.sub ? LINE : 0) - (r.place ? LINE : 0)) / 2)));
+const areas = rows => {
+  let y = 0;
+  const list = rows.map(r => { const top = y + r.before; y = top + r.h; return { rows: [{ ...r, top }], from: top, to: y, give: spare(r) }; });
+  list.forEach((a, i) => {
+    const after = list[i + 1], before = list[i - 1], lack = () => Math.max(0, TAP - a.to + a.from);
+    const lends = o => (o ? Math.min(o.give, Math.max(0, o.to - o.from - TAP)) : 0), below = lends(after), above = lends(before);
+    if (after) a.to += Math.min(lack(), after.from - a.to);
+    a.from -= Math.min(lack(), a.from - (before?.to ?? 0));
+    if (after && below) { a.to += Math.min(lack(), after.from - a.to + below); after.from = Math.max(after.from, a.to); }
+    if (before && above) { a.from -= Math.min(lack(), a.from - before.to + above); before.to = Math.min(before.to, a.from); }
+  });
+  const joined = [], thin = a => a && a.to - a.from < TAP, join = (a, b) => { a.rows.push(...b.rows); a.to = b.to; };
+  for (const a of list) if (thin(joined.at(-1))) join(joined.at(-1), a); else joined.push(a);
+  if (joined.length > 1 && thin(joined.at(-1))) { const last = joined.pop(); join(joined.at(-1), last); }
+  return joined;
+};
 const taps = (ctx, rows, wide) => {
-  const tall = g => g.reduce((n, r, i) => n + r.h + (i ? r.before : 0), 0), groups = [];
-  for (const r of rows) if (groups.length && tall(groups.at(-1)) < 32) groups.at(-1).push(r); else groups.push([r]);
-  if (groups.length > 1 && tall(groups.at(-1)) < 32) groups.at(-2).push(...groups.pop());
+  let y = 0;
   // The heights are fixed: iOS squeezes flexible ones to an equal share of the page, and names run into each other.
-  return groups.map(g => { const height = Math.max(32, tall(g)); return VStack({ padding: { top: g[0].before }, ...LEFT }, Button({ action: "open", args: { n: ctx.state.events.indexOf(g[0].e) }, height, ...LEFT }, VStack({ align: "leading", spacing: 0, height, maxWidth: "infinity", frameAlign: "topLeading" }, g.map((r, i) => VStack({ padding: { top: i ? r.before : 0 }, ...LEFT }, strip(ctx, r, wide)))))); });
+  return areas(rows).map(a => {
+    const gap = a.from - y, height = Math.max(TAP, a.to - a.from);
+    let at = a.from;
+    y = a.from + height;
+    return VStack({ padding: { top: gap }, ...LEFT }, Button({ action: "open", args: { n: ctx.state.events.indexOf(a.rows[0].e) }, height, ...LEFT }, VStack({ align: "leading", spacing: 0, height, maxWidth: "infinity", frameAlign: "topLeading" }, a.rows.map(r => {
+      // What a row gives away is cut from its tap, while its words stay in the middle of its band.
+      const over = Math.max(0, a.from - r.top), under = Math.max(0, r.top + r.h - a.to), top = Math.max(r.top, a.from) - at;
+      at = Math.max(r.top, a.from) + r.h - over - under;
+      return VStack({ padding: { top }, ...LEFT }, strip(ctx, { ...r, h: r.h - over - under, low: (r.low ?? 0) + (under - over) / 2 }, wide));
+    }))));
+  });
 };
 // A shape as wide as its room, round at the top, at the foot or both, with the curve of the widget's own corners.
 const shape = (w, h, top, foot, fill) => {
