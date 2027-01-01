@@ -10,6 +10,7 @@
 - The number beside a date counts appointments only, wherever it stands: timed events that are not cancelled, on the day they start (`isAppointment`).
 - The background of a day tells time and nothing else, in all 4 views (`timeOf`). Gone is gray, or darker in dark mode. Ahead is plain. Today is as plain as a day ahead and gives off light: a lamp behind its date and a halo past its edges, below every event. Nothing else glows. Weekends, empty hours and headings have no shade of their own. Dates gone by are quiet. Where days are small, today gets 1 more mark in the accent color: a disc in Month, an outline in Year. Weekdays are written alike everywhere, as in Wed. Event colors never change for this.
 - Day keeps Month's page: 8 to midnight, with noon and 5 at the same heights every day. Between them the hours stretch. The start of an event is a fact and its length mostly a guess, so an event weighs its length plus a bit over an hour (`elasticDay`). A part of the day grows only when its events could not be read. Events at the same time stand side by side. An event before 8 opens the morning earlier.
+- Settings chooses which calendars show, once for every device and the widget. The mini keeps the choice (`calendars.json`) and nothing of it goes to Google. A calendar never changed in gcal follows Google's checkbox. Appearance belongs to the device.
 - Details show a description as it was meant to look: text, plain formatting, lists and links, made anew from an allowlist (`describe`). Never put a description into the page as HTML. Anyone who sends an invitation writes it.
 - Compact views drop an opening "The", "Stay at" or "Reservation at". Day, details and accessible names keep the whole title.
 
@@ -32,7 +33,7 @@
 
 - Start with the issue and the relevant files. `calendar-model.js` handles time and color rules, `calendar-view.js` handles presentation, `scene.js` draws the moves between views, and `app.js` handles interactions and refresh. `server/google.js` integrates with Google and `server/server.js` handles authorization and API routes.
 - `widget/widget.js` copies the title-time, birthday and duplicate rules because its runtime has no imports. Change both together; `tests/widget.test.js` compares the time rules. It shows every event on a flat band of its label's exact color that runs to the widget's edges, while words and taps keep clear of the corners. The day's events form 1 shape, round only where they begin and end. Do not blend, dim or fade that color. Do not single events out by size or fill. It ships as a Claude widget artifact, separately from Pages.
-- Run `npm test`. For UI changes, run both browser suites in `README.md`. `scene.js` draws its own copy of each view, so change it together with `styles.css`; `tests/motion.mjs` compares where things stand. Use synthetic data for screenshots and test edits.
+- Run `npm test`. For UI changes, run the browser suites in `README.md`. `scene.js` draws its own copy of each view, so change it together with `styles.css`; `tests/motion.mjs` compares where things stand. Use synthetic data for screenshots and test edits.
 - Bump the matching cache version in `app.js` and `sw.js` when changing files cached by the PWA. GitHub Pages publishes frontend changes automatically after a push to `main`. Verify the workflow and served version when deploying.
 
 ## Operations

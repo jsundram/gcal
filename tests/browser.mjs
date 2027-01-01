@@ -227,12 +227,10 @@ try {
   refusal = "";
   await foreground();
   await testPage.waitForSelector(".event");
-  await testPage.evaluate(() => {
-    localStorage.removeItem("gcal-connected");
-    localStorage.setItem("gcal-session", JSON.stringify("a".repeat(64)));
-  });
+  await testPage.evaluate(() => localStorage.setItem("gcal-session", JSON.stringify("a".repeat(64))));
   await testPage.reload();
   await testPage.waitForSelector(".event");
+  assert.equal(await testPage.evaluate(() => localStorage.getItem("gcal-session")), null);
   for (const colorScheme of ["light", "dark"]) {
     await testPage.emulateMedia({ colorScheme });
     const renderedColors = await testPage.locator(".event").evaluateAll(cards => cards.map(card => {
@@ -331,7 +329,7 @@ try {
   assert.equal(cached.events.length, 0);
   await testPage.getByRole("button", { name: "Settings" }).click();
   await testPage.getByRole("button", { name: "Log out" }).click();
-  await testPage.waitForFunction(() => localStorage.getItem("gcal-connected") === "false" && !localStorage.getItem("gcal-session"));
+  await testPage.waitForFunction(() => localStorage.getItem("gcal-connected") === "false");
   const remaining = await testPage.evaluate(async () => (await (await import("./calendar-cache.js")).read(["2026-11-30", "info"])));
   assert.ok(remaining.every(item => item === undefined));
   console.log("Calendar colors and event overrides in both themes, offline launch, replacement of deleted data, safe event text, and logout cache clearing passed.");

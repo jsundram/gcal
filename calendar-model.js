@@ -4,6 +4,21 @@ export const bands = [
   { label: "EVE", hours: "5 – midnight", endMinutes: 24 * 60 },
 ];
 
+const entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", hellip: "…", bull: "•" };
+// The words of a description that may be a whole HTML page, as Outlook sends. Only what looks like a tag goes, so an address in angle brackets stays.
+export function plainText(source) {
+  return source?.replace(/<!--[\s\S]*?(?:-->|$)|<![a-z][^>]*>/gi, "")
+    .replace(/<(head|style|script|title)(?=[\s>])[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
+    .replace(/<br\s*\/?>|<\/(?:p|div|li|ul|ol|tr|td|table|blockquote|h[1-6])\s*>/gi, " ")
+    .replace(/<\/?[a-z][\w:-]*(?:\s(?:"[^"]*"|'[^']*'|[^<>"'])*)?\/?>/gi, "")
+    .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (match, decimal, hex, name) => {
+      if (name) return entities[name.toLowerCase()] ?? match;
+      const code = decimal ? +decimal : parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    })
+    .replace(/\s+/g, " ").trim();
+}
+
 const pad = number => String(number).padStart(2, "0");
 
 export function dateKey(date = new Date()) {

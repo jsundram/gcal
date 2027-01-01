@@ -4,15 +4,12 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync, chmodSync } from "n
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ApiError, googleClient } from "./google.js";
-import { eventColor } from "../calendar-model.js";
+import { eventColor, plainText } from "../calendar-model.js";
 
 const productionOrigin = "https://jsundram.github.io";
-const pairLifetime = 10 * 60000;
-const sessionLifetime = 180 * 86400000;
-const digest = input => createHash("sha256").update(input).digest("hex");
+const loginLifetime = 10 * 60000;
 const random = () => randomBytes(32).toString("base64url");
 const validId = id => typeof id === "string" && id.length > 0 && id.length <= 1024 && ![".", ".."].includes(id);
-const isSecret = input => typeof input === "string" && /^[\da-f]{64}$/.test(input);
 const cookieName = "__Host-gcal_oauth";
 const cookie = (value, seconds) => `${cookieName}=${value}; Max-Age=${seconds}; Path=/; HttpOnly; Secure; SameSite=Lax`;
 
@@ -28,11 +25,11 @@ export function configuration(env) {
   };
 }
 
-function store(path) {
+function store(path, name) {
   mkdirSync(path, { recursive: true, mode: 0o700 });
   chmodSync(path, 0o700);
-  const file = join(path, "credentials.json");
-  let data = { sessions: {} };
+  const file = join(path, name);
+  let data = {};
   try {
     data = JSON.parse(readFileSync(file, "utf8"));
     chmodSync(file, 0o600);
@@ -50,7 +47,7 @@ function store(path) {
   };
 }
 
-async function readBody(request) {
+async function readBody(request, limit = 2048) {
   if (!/^application\/json(?:;|$)/i.test(request.headers["content-type"] || "")) {
     throw new ApiError(415, "expected_json");
   }
@@ -58,7 +55,7 @@ async function readBody(request) {
   let length = 0;
   for await (const bytes of request) {
     length += bytes.length;
-    if (length > 2048) throw new ApiError(413, "request_too_large");
+    if (length > limit) throw new ApiError(413, "request_too_large");
     chunks.push(bytes);
   }
   try {
@@ -88,16 +85,20 @@ function browserPage(response, status, message) {
 }
 
 export function buildServer(config, google = googleClient(config), now = Date.now) {
-  const storage = store(config.stateDir);
+  const storage = store(config.stateDir, "credentials.json");
+  // Which calendars show, for every device and the widget. It outlives a disconnect, so it has its own file.
+  const choices = store(config.stateDir, "calendars.json");
+  const withShown = calendars => {
+    const choice = choices.get();
+    return readableCalendars(calendars).map(calendar =>
+      ({ ...calendar, shown: Object.hasOwn(choice, calendar.id) ? choice[calendar.id] : Boolean(calendar.selected ?? calendar.primary) }));
+  };
   const configured = Boolean(config.owner && config.clientId && config.clientSecret);
-  const pairs = new Map();
   const oauth = new Map();
-  let disconnecting = false;
+  let disconnecting = false, disconnects = 0;
 
   function prune() {
-    for (const map of [pairs, oauth]) {
-      for (const [key, item] of map) if (item.expires <= now()) map.delete(key);
-    }
+    for (const [state, flow] of oauth) if (flow.expires <= now()) oauth.delete(state);
   }
 
   const loginErrors = {
@@ -120,7 +121,7 @@ export function buildServer(config, google = googleClient(config), now = Date.no
     if (trusted) {
       response.setHeader("Access-Control-Allow-Origin", config.origin);
       response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      response.setHeader("Access-Control-Allow-Headers", "Content-Type");
       response.setHeader("Access-Control-Max-Age", "600");
     }
 
@@ -129,29 +130,22 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       const path = url.pathname;
       const method = request.method;
       // Tailscale Serve sets this header itself. It is trustworthy only because the server listens on loopback behind Serve.
-      // A request that carries a token stands or falls by the token, so logout and expiry still hold.
-      const tailnet = !request.headers.authorization && Boolean(config.tailscaleLogin)
+      const tailnet = Boolean(config.tailscaleLogin)
         && request.headers["tailscale-user-login"]?.toLowerCase() === config.tailscaleLogin;
       prune();
       if (path === "/health" && method === "GET") return json(200, { status: "ok", configured });
       if (method === "OPTIONS") return trusted ? response.writeHead(204).end() : json(403, { error: "origin" });
 
       if (path === "/auth/login" && method === "GET") {
-        let id = url.searchParams.get("pair");
-        if (!id && tailnet) {
-          id = random();
-          // No challenge, so no device can claim a session from it.
-          pairs.set(id, { recolor: url.searchParams.has("recolor"), approved: false, expires: now() + pairLifetime });
-        }
-        if (!configured || disconnecting || !pairs.has(id) || pairs.get(id).approved) {
+        if (!configured || disconnecting || !tailnet) {
           return browserPage(response, 400, "Return to gcal and start a new connection.");
         }
         if (oauth.size >= 32) return browserPage(response, 429, "Too many pending connections. Try again in a few minutes.");
-        const state = random(), verifier = random();
-        oauth.set(state, { id, verifier, expires: now() + pairLifetime });
+        const state = random(), verifier = random(), recolor = url.searchParams.has("recolor");
+        oauth.set(state, { verifier, recolor, expires: now() + loginLifetime });
         const challenge = createHash("sha256").update(verifier).digest("base64url");
         response.setHeader("Set-Cookie", cookie(state, 600));
-        return response.writeHead(302, { Location: google.authorize(state, challenge, pairs.get(id).recolor) }).end();
+        return response.writeHead(302, { Location: google.authorize(state, challenge, recolor) }).end();
       }
 
       if (path === "/auth/callback" && method === "GET") {
@@ -163,27 +157,26 @@ export function buildServer(config, google = googleClient(config), now = Date.no
           return browserPage(response, 400, "This request expired or didn’t match your browser. Return to gcal and try again.");
         }
         oauth.delete(state);
-        const pair = pairs.get(flow.id);
         const code = url.searchParams.get("code");
-        if (!pair || !code || url.searchParams.has("error")) {
+        if (!code || url.searchParams.has("error")) {
           return browserPage(response, 400, "Google authorization was not completed. Return to gcal and try again.");
         }
         try {
-          const result = await google.exchange(code, flow.verifier, pair.recolor);
-          if (pairs.get(flow.id) !== pair || disconnecting || pair.expires <= now()) throw new ApiError(400, "pair_expired");
-          const stored = storage.get();
+          const before = disconnects, result = await google.exchange(code, flow.verifier, flow.recolor);
+          if (before !== disconnects || disconnecting || flow.expires <= now()) throw new ApiError(400, "login_expired");
+          // Versions up to gcal-v9 kept device sessions here. Saving leaves them behind.
+          const { sessions, recolorSessions, ...stored } = storage.get();
           if (stored.subject && stored.subject !== result.subject) throw new ApiError(403, "wrong_account");
-          if (!result.refresh && (pair.recolor || !stored.refresh)) throw new ApiError(401, "reconnect");
-          const credential = pair.recolor ? { recolorRefresh: result.refresh } : { refresh: result.refresh || stored.refresh };
+          if (!result.refresh && (flow.recolor || !stored.refresh)) throw new ApiError(401, "reconnect");
+          const credential = flow.recolor ? { recolorRefresh: result.refresh } : { refresh: result.refresh || stored.refresh };
           storage.save({ ...stored, ...credential, subject: result.subject, owner: config.owner });
-          pair.approved = true;
           return browserPage(response, 200, "Google Calendar is authorized. Close this tab and return to gcal.");
         } catch (error) {
           return browserPage(response, error.status || 502, loginErrors[error.message] || "Couldn’t complete Google authorization. Return to gcal and try again.");
         }
       }
 
-      if (!path.startsWith("/api/") && !["/auth/logout", "/auth/disconnect"].includes(path)) {
+      if (!path.startsWith("/api/") && path !== "/auth/disconnect") {
         return json(404, { error: "not_found" });
       }
       // The Home Screen widget is no web page, so it sends no Origin. A page that omits its own cannot read the reply.
@@ -193,68 +186,41 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       if (!trusted && !widget) throw new ApiError(403, "origin");
       if (!configured) throw new ApiError(503, "not_configured");
       if (disconnecting) throw new ApiError(409, "busy");
+      if (!tailnet) throw new ApiError(401, "unauthorized");
 
-      const rawToken = request.headers.authorization?.match(/^Bearer ([\da-f]{64})$/)?.[1];
-      const key = rawToken && digest(rawToken);
-      const stored = storage.get();
-      const session = stored.owner === config.owner ? stored : { sessions: {} };
-      const allowed = state => tailnet || state.owner === config.owner && state.sessions[key] > now();
-      const recolors = state => allowed(state) && Boolean(state.recolorRefresh && (tailnet || state.recolorSessions?.[key]));
-      const authenticated = allowed(session);
-      if (path === "/api/pair/start" && method === "POST") {
-        const { challenge, recolor = false } = await readBody(request);
-        if (recolor === true && !authenticated) throw new ApiError(401, "unauthorized");
-        if (typeof recolor !== "boolean" || !isSecret(challenge)) throw new ApiError(400, "invalid_request");
-        if (pairs.size >= 24) throw new ApiError(429, "try_later");
-        const id = random();
-        pairs.set(id, { challenge, recolor, approved: false, expires: now() + pairLifetime });
-        return json(201, { id });
-      }
-      if (path === "/api/pair/claim" && method === "POST") {
-        const { id, secret } = await readBody(request);
-        const pair = pairs.get(id);
-        if (!pair || !isSecret(secret) || digest(secret) !== pair.challenge) throw new ApiError(404, "pair_expired");
-        if (!pair.approved) return json(200, { approved: false });
-        const stored = storage.get();
-        if (!stored.sessions[pair.challenge]) {
-          const sessions = Object.fromEntries(Object.entries(stored.sessions).filter(([, expires]) => expires > now()));
-          sessions[pair.challenge] = now() + sessionLifetime;
-          const recolorSessions = Object.fromEntries(Object.keys(stored.recolorSessions || {})
-            .filter(key => sessions[key] > now()).map(key => [key, true]));
-          if (pair.recolor) recolorSessions[pair.challenge] = true;
-          storage.save({ ...stored, sessions, recolorSessions });
-        }
-        return json(200, { approved: true });
-      }
-
-      if (!authenticated) throw new ApiError(401, "unauthorized");
+      const credentials = () => { const stored = storage.get(); return stored.owner === config.owner ? stored : {}; };
+      const session = credentials();
       if (path === "/api/session" && method === "GET") return json(200, { connected: Boolean(session.refresh) });
-      if (path === "/auth/logout" && method === "POST") {
-        const sessions = { ...session.sessions }, recolorSessions = { ...session.recolorSessions };
-        delete sessions[key];
-        delete recolorSessions[key];
-        for (const [id, pair] of pairs) if (pair.challenge === key) pairs.delete(id);
-        storage.save({ ...stored, sessions, recolorSessions });
-        return json(200, { connected: false });
-      }
       if (path === "/auth/disconnect" && method === "POST") {
         disconnecting = true;
         try {
           for (const refresh of new Set([session.refresh, session.recolorRefresh].filter(Boolean))) {
             await google.revoke(refresh);
           }
-          storage.save({ sessions: {} });
-          pairs.clear();
+          storage.save({});
+          disconnects++;
           oauth.clear();
         } finally { disconnecting = false; }
         return json(200, { connected: false });
       }
 
-      if (!session.refresh) throw new ApiError(401, tailnet ? "disconnected" : "reconnect");
-      const canRecolor = recolors(session);
+      if (!session.refresh) throw new ApiError(401, "disconnected");
+      const canRecolor = Boolean(session.recolorRefresh);
       if (path === "/api/calendars" && method === "GET") {
         const [calendars, colors] = await Promise.all([google.calendars(session.refresh), google.colors(session.refresh)]);
-        return json(200, { calendars: readableCalendars(calendars), colors });
+        return json(200, { calendars: withShown(calendars), colors, chosen: Object.keys(choices.get()).length > 0 });
+      }
+      if (path === "/api/calendar-choice" && method === "POST") {
+        const { choice, initial = false, ...rest } = await readBody(request, 65536);
+        const entries = choice && typeof choice === "object" && !Array.isArray(choice) ? Object.entries(choice) : [];
+        if (Object.keys(rest).length || typeof initial !== "boolean" || !entries.length || entries.length > 250
+            || entries.some(([id, shown]) => !validId(id) || typeof shown !== "boolean")) throw new ApiError(400, "invalid_request");
+        const known = new Set(readableCalendars(await google.calendars(session.refresh)).map(({ id }) => id));
+        if (entries.some(([id]) => !known.has(id))) throw new ApiError(400, "unknown_calendar");
+        // A device that still holds a list of its own offers it once. The first one counts.
+        const current = choices.get();
+        if (!initial || !Object.keys(current).length) choices.save({ ...current, ...choice });
+        return json(200, { choice: choices.get() });
       }
       if (path === "/api/event-labels" && method === "GET") {
         const calendarId = url.searchParams.get("calendarId");
@@ -273,8 +239,7 @@ export function buildServer(config, google = googleClient(config), now = Date.no
         await requireOwnedCalendar(google, session.refresh, calendarId);
         const label = (await google.labelList(session.refresh, calendarId)).find(item => item.id === labelId);
         if (!label || !/^#[\da-f]{6}$/i.test(label.backgroundColor)) throw new ApiError(400, "unknown_label");
-        const current = storage.get();
-        if (current.recolorRefresh !== session.recolorRefresh || !recolors(current) || disconnecting) {
+        if (credentials().recolorRefresh !== session.recolorRefresh || disconnecting) {
           throw new ApiError(403, "color_permission");
         }
         let updated;
@@ -290,11 +255,11 @@ export function buildServer(config, google = googleClient(config), now = Date.no
       if (path === "/api/widget" && method === "GET") {
         const bounds = dateBounds(url.searchParams);
         const [calendars, colors] = await Promise.all([google.calendars(session.refresh), google.colors(session.refresh)]);
-        const shown = readableCalendars(calendars).filter(({ selected, primary }) => selected ?? primary);
+        const shown = withShown(calendars).filter(({ shown }) => shown);
         const events = await calendarEvents(google, session.refresh, shown, bounds, (event, calendar) => ({
           summary: event.summary, start: event.start, end: event.end, status: event.status, location: event.location,
           link: event.htmlLink, reply: event.attendees?.find(person => person.self)?.responseStatus,
-          color: eventColor(event, calendar, colors), description: event.description?.slice(0, 600),
+          color: eventColor(event, calendar, colors), description: plainText(event.description)?.slice(0, 600),
           id: event.id, calendarId: calendar.id, etag: event.etag, labelId: event.eventLabelId,
           editable: calendar.accessRole === "owner" && !event.locked && (event.eventType || "default") === "default",
         }));

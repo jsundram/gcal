@@ -23,13 +23,13 @@
   <p>If the owner enables recoloring, gcal asks for permission to edit events on calendars they own. When the owner selects a saved color label, gcal sends that label to Google for the selected event. gcal uses write access only for this action.</p>
 
   <h2>Where data is stored</h2>
-  <p>The owner’s Mac mini stores Google refresh credentials in a private directory. The API retrieves events from Google as requested. Each connected browser or installed app keeps local preferences and cached calendar data on that device. The app removes cached calendar records older than 90 days during successful cache updates. The public site contains only application files and synthetic data.</p>
+  <p>The owner’s Mac mini stores Google refresh credentials and the choice of calendars to show in a private directory. The API retrieves events from Google as requested. Each connected browser or installed app keeps its appearance setting and cached calendar data on that device. The app removes cached calendar records older than 90 days during successful cache updates. The public site contains only application files and synthetic data.</p>
 
   <h2>Sharing and use</h2>
   <p>gcal uses Google account and calendar data to provide the personal calendar viewer. It does not sell or share that data with advertisers, and it does not use analytics. gcal’s use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements.</p>
 
   <h2>Disconnect and delete</h2>
-  <p>Log out from gcal settings to clear the device’s calendar cache and preferences. Disconnect Google from gcal settings to revoke the Google grant and remove the server’s saved credentials. To remove offline data from another connected device before it next reaches the API, log out there or clear its local site data. You can also manage the authorization in <a href="https://myaccount.google.com/connections">Google Account connections</a>.</p>
+  <p>Log out from gcal settings to clear the device’s calendar cache. Disconnect Google from gcal settings to revoke the Google grant and remove the server’s saved credentials. The choice of calendars stays on the Mac mini until its file is deleted. To remove offline data from another connected device before it next reaches the API, log out there or clear its local site data. You can also manage the authorization in <a href="https://myaccount.google.com/connections">Google Account connections</a>.</p>
 </main>
 </body>
 </html>

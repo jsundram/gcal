@@ -1,9 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { buildServer, configuration, dateBounds } from "../server/server.js";
 import { googleClient, scopes, recolorScope } from "../server/google.js";
@@ -14,7 +13,6 @@ const config = {
   owner: "owner@example.org", tailscaleLogin: "owner@example.org",
   clientId: "test-client", clientSecret: "test-secret",
 };
-const digest = value => createHash("sha256").update(value).digest("hex");
 
 test("OAuth verifies the configured Google owner and uses scoped offline consent", async () => {
   let email = "visitor@example.org", verified = true, scope = scopes.join(" ");
@@ -140,131 +138,194 @@ test("date API bounds reject malformed dates and cap range, including DST window
   assert.throws(() => dateBounds(q("2026-01-02T05:00:00.000Z", "2026-03-09T04:00:00.000Z")), { message: "invalid_range" });
 });
 
-test("paired sessions require state, verified consent and the device secret; disconnect revokes access", async t => {
+const label = { id: "music", name: "Music", backgroundColor: "#e6b926" };
+const owner = { "Tailscale-User-Login": "Owner@example.org" };
+const week = { start: "2026-03-02T05:00:00.000Z", end: "2026-03-09T04:00:00.000Z" };
+const colorRequest = { calendarId: "primary", eventId: "event", labelId: "music", etag: '"original"' };
+const palette = "/api/event-labels?calendarId=primary";
+const widget = "/api/widget?" + new URLSearchParams(week);
+
+async function start(t, { google = {}, state } = {}) {
   const stateDir = await mkdtemp(join(tmpdir(), "gcal-test-"));
-  let revoked = false, time = Date.now(), partialFailure = false;
-  const label = { id: "music", name: "Music", backgroundColor: "#e6b926" };
+  if (state) await writeFile(join(stateDir, "credentials.json"), JSON.stringify(state));
+  const clock = { now: Date.now() }, revoked = [];
   const fakeGoogle = {
     authorize: state => "https://accounts.example.org/auth?state=" + state,
     exchange: async (_, __, recolor) => ({ refresh: recolor ? "write-refresh" : "refresh", subject: "owner-id" }),
-    calendars: async () => [{ id: "primary", accessRole: "owner", primary: true, backgroundColor: "#111111" }, { id: "shared", accessRole: "reader", selected: false }],
+    calendars: async () => [
+      { id: "primary", accessRole: "owner", primary: true, backgroundColor: "#111111" },
+      { id: "shared", accessRole: "reader", selected: false }, { id: "busy", accessRole: "freeBusyReader", selected: true },
+    ],
     colors: async () => ({}),
     labelList: async () => [label],
     recolor: async (refresh, calendarId, eventId, labelId, etag) => {
       assert.deepEqual([refresh, calendarId, eventId, labelId, etag], ["write-refresh", "primary", "event", "music", '"original"']);
       return { etag: '"updated"', eventLabelId: labelId };
     },
-    events: async (_, id) => {
-      if (id === "shared" && partialFailure) throw Error("upstream failure");
-      return [{ id: "event" }];
-    },
-    revoke: async () => { revoked = true; },
+    events: async () => [{ id: "event" }],
+    revoke: async refresh => { revoked.push(refresh); },
+    ...google,
   };
-  const server = buildServer({ ...config, stateDir }, fakeGoogle, () => time);
+  const server = buildServer({ ...config, stateDir }, fakeGoogle, () => clock.now);
   t.after(async () => { server.close(); await rm(stateDir, { force: true, recursive: true }); });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const root = "http://127.0.0.1:" + server.address().port;
-  function call(path, { token, body, origin = config.origin, headers = {}, method } = {}) {
-    return fetch(root + path, {
-      method: method || (body ? "POST" : "GET"), redirect: "manual",
-      headers: {
-        Origin: origin, ...(token ? { Authorization: "Bearer " + token } : {}),
-        ...(body ? { "Content-Type": "application/json" } : {}), ...headers,
-      },
-      body: body && JSON.stringify(body),
-    });
-  }
-  async function pair(secret, existing) {
-    const started = await call("/api/pair/start", { token: existing, body: { challenge: digest(secret), recolor: Boolean(existing) } });
-    const { id } = await started.json();
-    const claim = token => call("/api/pair/claim", { body: { id, secret: token } });
-    assert.deepEqual(await (await claim(secret)).json(), { approved: false });
-    assert.equal((await claim("0".repeat(64))).status, 404);
-    const redirect = await call("/auth/login?pair=" + id);
-    const state = new URL(redirect.headers.get("location")).searchParams.get("state");
-    const setCookie = redirect.headers.get("set-cookie");
-    assert.match(setCookie, /HttpOnly; Secure; SameSite=Lax/);
-    const callback = "/auth/callback?code=code&state=" + state;
-    assert.equal((await call(callback)).status, 400);
-    assert.equal((await call(callback, { headers: { Cookie: setCookie.split(";")[0] } })).status, 200);
-    assert.deepEqual(await (await claim(secret)).json(), { approved: true });
-    return claim;
-  }
-  const token = "a".repeat(64);
-  assert.equal((await call("/api/session", { token })).status, 401);
-  assert.equal((await call("/api/pair/start", { body: { challenge: digest(token) }, origin: "https://wrong.example.org" })).status, 403);
-  const claim = await pair(token);
-  const colorRequest = { calendarId: "primary", eventId: "event", labelId: "music", etag: '"original"' };
-  const palette = "/api/event-labels?calendarId=primary";
-  assert.deepEqual(await (await call(palette, { token })).json(), { labels: [label], canRecolor: false });
-  assert.equal((await call("/api/event-color", { token, body: colorRequest })).status, 403);
-  assert.equal((await call("/api/pair/start", { body: { challenge: digest(token), recolor: true } })).status, 401);
-  const editToken = "d".repeat(64);
-  await pair(editToken, token);
-  assert.deepEqual(await (await call(palette, { token: editToken })).json(), { labels: [label], canRecolor: true });
-  assert.deepEqual(await (await call(palette, { token })).json(), { labels: [label], canRecolor: false });
-  assert.equal((await call("/api/event-color", { token, body: colorRequest })).status, 403);
-  assert.equal((await call("/api/event-color", { token: editToken, body: { ...colorRequest, calendarId: "shared" } })).status, 403);
-  assert.equal((await call("/api/event-color", { token: editToken, body: { ...colorRequest, labelId: "invalid" } })).status, 400);
-  assert.equal((await call("/api/event-color", { token: editToken, body: { ...colorRequest, summary: "no" } })).status, 400);
-  assert.deepEqual(await (await call("/api/event-color", { token: editToken, body: colorRequest })).json(),
-    { etag: '"updated"', labelId: "music", color: "#e6b926" });
-  assert.equal((await stat(join(stateDir, "credentials.json"))).mode & 0o777, 0o600);
-  const query = new URLSearchParams({
-    start: "2026-03-02T05:00:00.000Z", end: "2026-03-09T04:00:00.000Z", ids: '["primary","shared"]',
+  const call = (path, { body, origin = config.origin, headers = owner, method } = {}) => fetch(root + path, {
+    method: method || (body ? "POST" : "GET"), redirect: "manual",
+    headers: { ...(origin && { Origin: origin }), ...(body && { "Content-Type": "application/json" }), ...headers },
+    body: body && JSON.stringify(body),
   });
-  const events = await call("/api/events?" + query, { token });
+  const status = async (path, options) => (await call(path, options)).status;
+  const read = async (path, options) => (await call(path, options)).json();
+  async function login(query = "") {
+    const { headers } = await call("/auth/login" + query, { origin: null });
+    const cookie = headers.get("set-cookie");
+    return { cookie, callback: "/auth/callback?code=code&state=" + new URL(headers.get("location")).searchParams.get("state") };
+  }
+  async function authorize(query) {
+    const { cookie, callback } = await login(query);
+    return status(callback, { origin: null, headers: { Cookie: cookie.split(";")[0] } });
+  }
+  return { stateDir, clock, revoked, fakeGoogle, call, status, read, login, authorize };
+}
+
+test("only the owner's Tailscale login from the app's origin gets in, and old tokens count for nothing", async t => {
+  const token = "a".repeat(64), digest = "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb";
+  const state = { owner: config.owner, subject: "owner-id", refresh: "refresh", recolorRefresh: "write-refresh",
+    sessions: { [digest]: Date.now() + 1e9 }, recolorSessions: { [digest]: true } };
+  const { stateDir, status, read, authorize } = await start(t, { state });
+  const bearer = { Authorization: "Bearer " + token };
+  assert.equal(await status("/api/session", { headers: {} }), 401);
+  assert.equal(await status("/api/session", { headers: bearer }), 401);
+  assert.equal(await status("/api/events?" + new URLSearchParams({ ...week, ids: '["primary"]' }), { headers: bearer }), 401);
+  assert.equal(await status("/api/event-color", { headers: bearer, body: colorRequest }), 401);
+  assert.equal(await status("/auth/disconnect", { headers: bearer, body: {} }), 401);
+  assert.equal(await status("/auth/login", { headers: bearer }), 400);
+  assert.equal(await status("/api/session", { headers: { "Tailscale-User-Login": "visitor@example.org" } }), 401);
+  assert.equal(await status("/api/session", { origin: "https://wrong.example.org" }), 403);
+  assert.deepEqual(await read("/api/session"), { connected: true });
+  for (const path of ["/api/pair/start", "/api/pair/claim", "/auth/logout"]) assert.equal(await status(path, { body: {} }), 404);
+  // The Google access of earlier versions carries over, and the next save drops only their sessions.
+  assert.deepEqual(await read(palette), { labels: [label], canRecolor: true });
+  assert.equal(await authorize(), 200);
+  assert.deepEqual(JSON.parse(await readFile(join(stateDir, "credentials.json"), "utf8")),
+    { owner: config.owner, subject: "owner-id", refresh: "refresh", recolorRefresh: "write-refresh" });
+});
+
+test("Google authorization requires state and its cookie, expires, and ends with a disconnect", async t => {
+  const { stateDir, clock, revoked, fakeGoogle, call, status, read, login, authorize } = await start(t);
+  assert.deepEqual(await read("/api/session"), { connected: false });
+  assert.deepEqual(await read("/api/calendars"), { error: "disconnected" });
+  assert.equal(await status("/auth/login", { headers: {} }), 400);
+  const { cookie, callback } = await login();
+  assert.match(cookie, /HttpOnly; Secure; SameSite=Lax/);
+  const headers = { Cookie: cookie.split(";")[0] };
+  assert.equal(await status(callback), 400);
+  assert.equal(await status(callback, { headers }), 200);
+  assert.equal(await status(callback, { headers }), 400);
+  assert.equal((await stat(join(stateDir, "credentials.json"))).mode & 0o777, 0o600);
+  assert.deepEqual(await read("/api/session"), { connected: true });
+  const late = await login();
+  clock.now += 11 * 60000;
+  assert.equal(await status(late.callback, { headers: { Cookie: late.cookie.split(";")[0] } }), 400);
+
+  assert.deepEqual(await read(palette), { labels: [label], canRecolor: false });
+  assert.equal(await status("/api/event-color", { body: colorRequest }), 403);
+  assert.equal(await authorize("?recolor=1"), 200);
+  assert.deepEqual(await read(palette), { labels: [label], canRecolor: true });
+
+  // A disconnect while Google answers wins over that answer.
+  const exchange = fakeGoogle.exchange;
+  fakeGoogle.exchange = async (...args) => { assert.equal(await status("/auth/disconnect", { body: {} }), 200); return exchange(...args); };
+  assert.equal(await authorize(), 400);
+  assert.deepEqual(revoked, ["refresh", "write-refresh"]);
+  assert.deepEqual(await read("/api/session"), { connected: false });
+  fakeGoogle.exchange = async () => ({ refresh: "refresh", subject: "owner-id" });
+  assert.equal(await authorize(), 200);
+  assert.deepEqual(await read(palette), { labels: [label], canRecolor: false });
+  fakeGoogle.exchange = async () => ({ refresh: "refresh", subject: "someone-else" });
+  assert.equal(await authorize(), 403);
+  assert.equal((await call("/health", { headers: {}, origin: null })).status, 200);
+});
+
+const connected = { owner: config.owner, subject: "owner-id", refresh: "refresh", recolorRefresh: "write-refresh" };
+
+test("events and recoloring work from the app and the widget, and from nowhere else", async t => {
+  let fails = false;
+  const { call, status, read } = await start(t, { state: connected, google: {
+    events: async (_, id) => { if (id === "shared" && fails) throw Error("upstream failure"); return [{ id: "event" }]; },
+  } });
+  const query = "/api/events?" + new URLSearchParams({ ...week, ids: '["primary","shared"]' });
+  const events = await call(query);
   assert.equal(events.headers.get("cache-control"), "no-store, private");
   assert.deepEqual((await events.json()).events.map(event => event.calendarId), ["primary", "shared"]);
-  const tailnet = { "Tailscale-User-Login": "Owner@example.org" };
-  const status = async (path, options) => (await call(path, options)).status;
-  assert.equal(await status("/api/session"), 401);
-  assert.deepEqual(await (await call("/api/session", { headers: tailnet })).json(), { connected: true });
-  assert.equal(await status("/api/session", { headers: { "Tailscale-User-Login": "visitor@example.org" } }), 401);
-  assert.equal(await status("/api/session", { headers: tailnet, token: "e".repeat(64) }), 401);
-  assert.equal(await status("/api/session", { headers: tailnet, origin: "https://wrong.example.org" }), 403);
-  assert.equal(await status("/api/events?" + query, { headers: tailnet }), 200);
-  assert.equal(await status("/api/event-color", { headers: tailnet, body: colorRequest }), 200);
-  const widget = "/api/widget?" + new URLSearchParams({ start: "2026-03-02T05:00:00.000Z", end: "2026-03-09T04:00:00.000Z" });
-  const bare = headers => fetch(root + widget, { headers });
-  assert.deepEqual(await (await bare(tailnet)).json(), {
+  fails = true;
+  assert.equal(await status(query), 500);
+  const updated = { etag: '"updated"', labelId: "music", color: "#e6b926" };
+  assert.deepEqual(await read("/api/event-color", { body: colorRequest }), updated);
+  assert.equal(await status("/api/event-color", { body: { ...colorRequest, calendarId: "shared" } }), 403);
+  assert.equal(await status("/api/event-color", { body: { ...colorRequest, labelId: "invalid" } }), 400);
+  assert.equal(await status("/api/event-color", { body: { ...colorRequest, summary: "no" } }), 400);
+
+  const origin = null;
+  assert.deepEqual(await read(widget, { origin }), {
     events: [{ color: "#111111", id: "event", calendarId: "primary", editable: true }], labels: { primary: [label] },
   });
-  const recolor = headers => fetch(root + "/api/event-color", {
-    method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(colorRequest),
-  });
-  assert.equal((await recolor(tailnet)).status, 200);
-  assert.equal((await recolor()).status, 403);
-  assert.equal((await recolor({ ...tailnet, Origin: "null" })).status, 403);
-  assert.equal((await fetch(root + "/auth/disconnect", { method: "POST", headers: tailnet })).status, 403);
-  assert.equal((await bare()).status, 403);
-  assert.equal((await bare({ ...tailnet, Origin: "https://wrong.example.org" })).status, 403);
-  assert.equal((await fetch(root + "/api/calendars", { headers: tailnet })).status, 403);
-  partialFailure = true;
-  assert.equal((await call("/api/events?" + query, { token })).status, 500);
-  assert.equal((await call("/auth/logout", { token, body: {} })).status, 200);
-  assert.equal((await claim(token)).status, 404);
-  assert.equal((await call("/api/session", { token })).status, 401);
-  const token2 = "b".repeat(64), token3 = "c".repeat(64);
-  await pair(token2);
-  time += 181 * 86400000;
-  assert.equal((await call("/api/session", { token: token2 })).status, 401);
-  await pair(token3);
-  assert.equal((await call("/auth/disconnect", { token: token3, body: {} })).status, 200);
-  assert.equal(revoked, true);
-  assert.deepEqual(await (await call("/api/session", { headers: tailnet })).json(), { connected: false });
-  assert.deepEqual(await (await call("/api/calendars", { headers: tailnet })).json(), { error: "disconnected" });
-  assert.equal(await status("/auth/login"), 400);
-  async function authorize(query = "") {
-    const { headers } = await call("/auth/login" + query, { headers: tailnet });
-    const callback = "/auth/callback?code=code&state=" + new URL(headers.get("location")).searchParams.get("state");
-    assert.equal(await status(callback, { headers: { Cookie: headers.get("set-cookie").split(";")[0] } }), 200);
+  assert.deepEqual(await read("/api/event-color", { origin, body: colorRequest }), updated);
+  assert.equal(await status("/api/event-color", { origin, headers: {}, body: colorRequest }), 403);
+  assert.equal(await status("/api/event-color", { origin: "null", body: colorRequest }), 403);
+  assert.equal(await status(widget, { origin, headers: {} }), 403);
+  assert.equal(await status(widget, { origin: "https://wrong.example.org" }), 403);
+  assert.equal(await status("/api/calendars", { origin }), 403);
+  assert.equal(await status("/auth/disconnect", { origin, method: "POST" }), 403);
+});
+
+test("the choice of calendars holds for every device and the widget, and outlives a disconnect", async t => {
+  const { stateDir, status, read, authorize } = await start(t, { state: connected });
+  const choose = (choice, more) => read("/api/calendar-choice", { body: { choice, ...more } });
+  const shown = async () => { const { calendars, chosen } = await read("/api/calendars"); return [calendars.map(({ id, shown }) => [id, shown]), chosen]; };
+  const inWidget = async () => (await read(widget, { origin: null })).events.map(event => event.calendarId);
+  assert.deepEqual(await shown(), [[["primary", true], ["shared", false]], false]);
+
+  assert.deepEqual(await choose({ primary: false, shared: true }, { initial: true }), { choice: { primary: false, shared: true } });
+  assert.deepEqual(await inWidget(), ["shared"]);
+  // A second device offers its own list too late, but can change 1 calendar.
+  assert.deepEqual(await choose({ primary: true }, { initial: true }), { choice: { primary: false, shared: true } });
+  assert.deepEqual(await choose({ primary: true }), { choice: { primary: true, shared: true } });
+  assert.deepEqual(await shown(), [[["primary", true], ["shared", true]], true]);
+  assert.deepEqual(await inWidget(), ["primary", "shared"]);
+
+  assert.deepEqual(await choose({ unknown: true }), { error: "unknown_calendar" });
+  assert.deepEqual(await choose({ busy: true }), { error: "unknown_calendar" });
+  for (const body of [{}, { choice: {} }, { choice: ["primary"] }, { choice: { primary: 1 } }, { choice: { primary: true }, more: 1 }, { choice: { primary: true }, initial: "yes" }]) {
+    assert.equal(await status("/api/calendar-choice", { body }), 400);
   }
-  await authorize();
-  assert.deepEqual(await (await call("/api/session", { headers: tailnet })).json(), { connected: true });
-  assert.deepEqual(await (await call(palette, { headers: tailnet })).json(), { labels: [label], canRecolor: false });
-  await authorize("?recolor=1");
-  assert.deepEqual(await (await call(palette, { headers: tailnet })).json(), { labels: [label], canRecolor: true });
-  assert.equal((await call("/api/session", { token: token3 })).status, 401);
+  assert.equal(await status("/api/calendar-choice", { origin: null, body: { choice: { primary: false } } }), 403);
+  assert.equal(await status("/api/calendar-choice", { headers: {}, body: { choice: { primary: false } } }), 401);
+
+  assert.equal(await status("/auth/disconnect", { body: {} }), 200);
+  assert.equal(await authorize(), 200);
+  assert.deepEqual(await inWidget(), ["primary", "shared"]);
+  assert.equal((await stat(join(stateDir, "calendars.json"))).mode & 0o777, 0o600);
+});
+
+test("the widget gets the words of a description, cut after its markup is gone", async t => {
+  const page = (style, text) => `<html>\r\n<head>\r\n<meta charset="utf-8">\r\n<style type="text/css">${style}</style>\r\n</head>\r\n<body>\r\n<div dir="ltr" style="font-family:Aptos">${text}&nbsp;</div>\r\n</body>\r\n</html>`;
+  const descriptions = [
+    page("P {margin:0;} ".repeat(80), "Bring the blue folder"),
+    "Tom &lt;3 &quot;jazz&quot; &#39;night&#39; &#x1F3B5; &amp;lt; &unknown;",
+    "Call 5 < 6 people\nAsk <pat@example.com> or <https://example.com/x>",
+    page("", "<o:p></o:p>"), undefined,
+    `<p title="a > b">One</p><p>Two<br>Three</p><!-- <b>no</b> --><script>alert("<p>")</script><style>never closed`,
+    "<p>" + "word ".repeat(300) + "</p>",
+  ];
+  const { read } = await start(t, { state: connected, google: { events: async () => descriptions.map((description, id) => ({ id, description })) } });
+  const { events } = await read(widget, { origin: null });
+  const found = events.map(({ description }) => description);
+  assert.deepEqual(found.slice(0, 6), [
+    "Bring the blue folder", `Tom <3 "jazz" 'night' \u{1F3B5} &lt; &unknown;`,
+    "Call 5 < 6 people Ask <pat@example.com> or <https://example.com/x>", "", undefined, "One Two Three",
+  ]);
+  assert.equal(found[6].length, 600);
 });

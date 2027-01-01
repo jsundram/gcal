@@ -40,7 +40,7 @@ The widget runtime takes one file with no imports, so `widget.js` copies rules f
 | `GCAL_TAILSCALE_LOGIN` | The owner’s Tailscale login, such as `owner@github`, defaults to `GCAL_OWNER_EMAIL` |
 | `GCAL_STATE_DIR` | Optional credential directory override, defaults to `~/Library/Application Support/gcal` |
 
-If Google revokes or expires the refresh token, open **Settings → Authorize in browser**. **Log out** clears this device’s private cache and preferences. Tapping **Connect** brings the calendar back, so remove a lost device from the tailnet. **Disconnect Google** revokes the Google grant for every device. Other devices clear their local data the next time they reach the API. To review or revoke the grant directly, use [Google Account connections](https://myaccount.google.com/connections).
+If Google revokes or expires the refresh token, open **Settings → Authorize in browser**. **Log out** clears this device’s private cache. **Settings → Calendars** chooses which calendars show on every device and in the widget. The mini keeps that choice in `calendars.json`, also after a disconnect, and never writes it to Google. Tapping **Connect** brings the calendar back, so remove a lost device from the tailnet. **Disconnect Google** revokes the Google grant for every device. Other devices clear their local data the next time they reach the API. To review or revoke the grant directly, use [Google Account connections](https://myaccount.google.com/connections).
 
 ## Deploy and develop
 
@@ -48,7 +48,7 @@ GitHub Pages publishes the static app through `.github/workflows/pages.yml`. The
 
 The Mac mini runs a Node service on `127.0.0.1:8795`, with Tailscale Serve forwarding private HTTPS on port `9443`. From a checkout on the mini, run `bash deploy/install-mini.sh` under the logged-in service account. The script installs or updates the dedicated LaunchAgent and preserves its OAuth configuration. To check the setup, run `tailscale serve status` and `launchctl print "gui/$(id -u)/com.jsundram.gcal"`.
 
-The API recognizes the owner by Tailscale login, which Serve adds to each request and strips from incoming ones. The app keeps no token. Until every device runs `gcal-v10`, the API also accepts the paired sessions that earlier versions use. This relies on the service listening only on loopback. Requests from tagged devices carry no login. To check it from an untagged device on the tailnet, expect `{"connected":true}` from:
+The API recognizes the owner by Tailscale login, which Serve adds to each request and strips from incoming ones. The app keeps no token. This relies on the service listening only on loopback. Requests from tagged devices carry no login. To check it from an untagged device on the tailnet, expect `{"connected":true}` from:
 
 ```sh
 curl -H 'Origin: https://jsundram.github.io' https://mini.tail8b0808.ts.net:9443/api/session
@@ -62,9 +62,10 @@ npm install --prefix /tmp/gcal-browser playwright-core
 GCAL_PLAYWRIGHT=/tmp/gcal-browser/node_modules/playwright-core/index.mjs \
   GCAL_SCREENSHOTS=/tmp/gcal-screenshots node tests/browser.mjs
 GCAL_PLAYWRIGHT=/tmp/gcal-browser/node_modules/playwright-core/index.mjs node tests/motion.mjs
+GCAL_PLAYWRIGHT=/tmp/gcal-browser/node_modules/playwright-core/index.mjs node tests/settings.mjs
 ```
 
-`motion.mjs` checks the moves between views: every pair both ways, interruptions, late data, and overlaps at 41 moments of each move. The browser suites use local Chrome on macOS. Set `GCAL_CHROME` to another Chrome or Chromium executable. `browser.mjs` checks all six viewport sizes, theme variants, width and wrapping, D / W / M / Y, event details, offline launch, deletion replacement, and logout cleanup. For local fixture URLs use `?demo=typical`, `?demo=empty`, or `?demo=busy`. OAuth integration tests use fabricated identities and a mocked Google API. The live OAuth flow and Home Screen install need a check on the owner’s iPhone.
+`motion.mjs` checks the moves between views: every pair both ways, interruptions, late data, and overlaps at 41 moments of each move. `settings.mjs` runs 2 devices against the real server with a made-up Google. The browser suites use local Chrome on macOS. Set `GCAL_CHROME` to another Chrome or Chromium executable. `browser.mjs` checks all six viewport sizes, theme variants, width and wrapping, D / W / M / Y, event details, offline launch, deletion replacement, and logout cleanup. For local fixture URLs use `?demo=typical`, `?demo=empty`, or `?demo=busy`. OAuth integration tests use fabricated identities and a mocked Google API. The live OAuth flow and Home Screen install need a check on the owner’s iPhone.
 
 ## Design and architecture
 

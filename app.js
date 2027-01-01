@@ -7,7 +7,7 @@ import { startShell } from "./pwa.js";
 import { inward, plan, read, run } from "./scene.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v22";
+const APP_V = "gcal-v23";
 const REFRESH_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MOTION_MS = 2000;
@@ -18,8 +18,7 @@ const app = $("app");
 const fixture = new URLSearchParams(location.search).get("demo");
 const isDemoLink = ["typical", "empty", "busy"].includes(fixture);
 const connectedKey = "gcal-connected";
-const sessionKey = "gcal-session"; // the login token of v9 and earlier: marks a device as connected
-const preferencesKey = "gcal-calendars";
+const preferencesKey = "gcal-calendars"; // this device's own choice of calendars, until the mini has one for all
 
 function get(key, fallback = null) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
@@ -29,9 +28,11 @@ function set(key, value) {
   else localStorage.setItem(key, JSON.stringify(value));
 }
 
-let connected = !isDemoLink && (get(connectedKey) ?? Boolean(get(sessionKey)));
-if (connected) set(connectedKey, true);
+let connected = !isDemoLink && Boolean(get(connectedKey));
+try { localStorage.removeItem("gcal-session"); } catch { /* the unused login token of v9 and earlier */ }
 let preferences = get(preferencesKey, {});
+const saving = new Map(); // calendars whose choice is on its way to the mini
+let choiceNote = "";
 let selected = dateKey();
 let preferredDay = localDate(selected).getDate();
 let mode = "week";
@@ -56,9 +57,7 @@ function zone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 function enabled(calendar) {
-  return Object.hasOwn(preferences, calendar.id)
-    ? preferences[calendar.id]
-    : calendar.selected === undefined ? Boolean(calendar.primary) : calendar.selected;
+  return calendar.shown ?? preferences[calendar.id] ?? Boolean(calendar.selected ?? calendar.primary);
 }
 function activeIds(items) {
   return items.filter(enabled).map(item => item.id).sort();
@@ -252,19 +251,17 @@ function renderSettings() {
     const label = document.createElement("label");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.checked = enabled(calendar);
+    checkbox.checked = saving.get(calendar.id) ?? enabled(calendar);
+    checkbox.disabled = saving.has(calendar.id) || calendar.shown !== undefined && !navigator.onLine;
     checkbox.dataset.calendar = calendar.id;
-    checkbox.onchange = () => {
-      preferences = { ...preferences, [calendar.id]: checkbox.checked };
-      set(preferencesKey, preferences);
-      loadView(true);
-    };
+    checkbox.onchange = () => choose(calendar, checkbox.checked);
     const dot = document.createElement("i");
     dot.style.setProperty("--event-color", eventColor({}, calendar));
     label.append(checkbox, dot, document.createTextNode(calendar.summaryOverride || calendar.summary || "Calendar"));
     return label;
   }));
   if (focused) [...options.querySelectorAll("input")].find(input => input.dataset.calendar === focused)?.focus();
+  $("calendar-note").textContent = choiceNote || (calendars.some(({ shown }) => shown !== undefined) && !navigator.onLine ? "Go online to change calendars." : "");
   $("connection-state").textContent = connectionNote || (needsGoogle() ? "Authorize Google in your browser, then return here."
     : !connected ? "Tailscale must be connected to use your calendar."
     : issue ? "Calendar API unavailable. Check Tailscale." : "Connected");
@@ -273,6 +270,44 @@ function renderSettings() {
   $("authorize").hidden = !needsGoogle();
   $("logout").hidden = $("disconnect").hidden = !connected || disconnecting;
   $("continue").hidden = true;
+}
+
+async function choose(calendar, shown) {
+  choiceNote = "";
+  if (calendar.shown === undefined) { // a mini from before the shared choice
+    preferences = { ...preferences, [calendar.id]: shown };
+    set(preferencesKey, preferences);
+    loadView(true);
+    return;
+  }
+  saving.set(calendar.id, shown);
+  renderSettings();
+  try {
+    await request("/api/calendar-choice", { data: { choice: { [calendar.id]: shown } } });
+    if (!connected) return;
+    calendars = calendars.map(item => item.id === calendar.id ? { ...item, shown } : item);
+    await cache.replace([], { saved: lastRefresh, calendars }).catch(() => {});
+    loadView(true);
+  } catch {
+    choiceNote = "Couldn’t save the change. Check your connection and try again.";
+  } finally {
+    saving.delete(calendar.id);
+    renderSettings();
+  }
+}
+
+// Gives the mini this device's choice if it has none, so no list is lost. After that the mini's counts everywhere.
+async function shareChoice(items, chosen) {
+  const own = Object.fromEntries(items.filter(({ id }) => Object.hasOwn(preferences, id)).map(({ id }) => [id, preferences[id]]));
+  if (chosen === undefined) return items;
+  let shared = {};
+  if (!chosen && Object.keys(own).length) {
+    try { ({ choice: shared } = await request("/api/calendar-choice", { data: { choice: own, initial: true } })); }
+    catch { return items.map(item => ({ ...item, shown: own[item.id] ?? item.shown })); }
+  }
+  preferences = {};
+  set(preferencesKey, null);
+  return items.map(item => ({ ...item, shown: shared[item.id] ?? item.shown }));
 }
 
 function readDays(rows, ids, timeZone) {
@@ -345,13 +380,18 @@ function dueRanges(everything) {
 async function refresh(everything = false) {
   if (!connected || !navigator.onLine || disconnecting) { renderStatus(); return; }
   if (activeRefresh?.generation === generation) return activeRefresh.promise;
-  const run = generation, bounds = range, timeZone = currentZone, due = dueRanges(everything);
+  const run = generation, bounds = range, timeZone = currentZone;
+  let due = dueRanges(everything);
   if (!due.length && !issue) { renderStatus(); return; }
   const valid = () => run === generation && get(connectedKey);
   const promise = (async () => {
     try {
-      const { calendars: items, colors } = await request("/api/calendars");
+      const { calendars: listed, colors, chosen } = await request("/api/calendars");
       if (!valid()) return;
+      const items = await shareChoice(listed, chosen);
+      if (!valid()) return;
+      // Another device may have changed which calendars show. Then no saved day is complete.
+      if (activeIds(calendars).join() !== activeIds(items).join()) due = dueRanges(true);
       calendars = items;
       for (let index = 0; index < due.length; index += 3) {
         const results = await Promise.all(due.slice(index, index + 3)
@@ -455,7 +495,6 @@ async function connect() {
 async function logout() {
   ++generation;
   set(connectedKey, connected = false);
-  set(sessionKey, null);
   set(preferencesKey, null);
   preferences = {};
   calendars = [];
@@ -538,8 +577,8 @@ new ResizeObserver(() => fitCalendar(app, scroll)).observe(scroll);
 // The scene is drawn for 1 size, and a touch on the calendar need not wait for it.
 window.addEventListener("resize", arrive);
 scroll.addEventListener("pointerdown", arrive);
-window.addEventListener("online", () => refresh());
-window.addEventListener("offline", renderStatus);
+window.addEventListener("online", () => { renderSettings(); refresh(); });
+window.addEventListener("offline", () => { renderSettings(); renderStatus(); });
 settings.addEventListener("close", () => window.InstallHint.hide());
 window.addEventListener("storage", event => {
   if (event.key === connectedKey && !isDemoLink && Boolean(get(connectedKey)) !== connected) location.reload();
