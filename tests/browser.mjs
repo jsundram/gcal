@@ -253,8 +253,31 @@ try {
   assert.match(await testPage.getByText(/^Google Calendar · /).textContent(), /1:00 PM.*2:00 PM/);
   await testPage.getByRole("button", { name: "Close event details" }).click();
   await testPage.locator(".event").first().click();
-  assert.equal(await testPage.locator(".description").textContent(), "<img src=z onerror=alert(1)>");
-  assert.equal(await testPage.locator(".description img").count(), 0);
+  assert.equal(await testPage.locator(".description").count(), 0);
+  const described = await testPage.evaluate(async sources => {
+    const { showDetails } = await import("./calendar-view.js");
+    const dialog = document.createElement("dialog");
+    dialog.innerHTML = '<div id="detail-body"></div>';
+    document.body.append(dialog);
+    const shown = sources.map(description => {
+      showDetails(dialog, { originalTitle: "Example", calendar: "Main", color: "#123456", start: { date: "2026-11-30" }, description });
+      const found = dialog.querySelector(".description");
+      return found && { text: found.innerText, html: found.innerHTML };
+    });
+    dialog.remove();
+    return shown;
+  }, [
+    `<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html; charset=utf-8">\n<style>p { color:red }</style></head>\n<body>\n<div dir="ltr" style="font-family:Aptos; font-size:12pt">\nNot going, but invited&nbsp;</div>\n<div dir="ltr" id="mail-editor-reference-message-container" class="ms-outlook-mobile-reference-message">\n</div>\n</body>\n</html>`,
+    `<p onclick="alert(1)">Bring <b>music</b> &amp; stands</p><ul><li>Viola</li></ul><a href="https://example.com/a?b=1&amp;c=2" style="color:red">Map</a> <a href="javascript:alert(1)">Bad</a><script>alert(1)</script><img src=z onerror=alert(1)><svg onload=alert(1)>x</svg><div style="display:none">hidden</div><iframe src="https://example.com"></iframe>`,
+    "Call 5 < 6 people\nAsk <pat@example.com> first\n  https://example.com/x?a=1&b=2",
+    "Gate code 12\n<b>Park</b> behind",
+    "<div><br></div>",
+  ]);
+  assert.equal(described[0].text.trim(), "Not going, but invited");
+  assert.equal(described[1].html, '<p>Bring <b>music</b> &amp; stands</p><ul><li>Viola</li></ul><a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">Map</a> Bad');
+  assert.equal(described[2].text, "Call 5 < 6 people\nAsk <pat@example.com> first\n  https://example.com/x?a=1&b=2");
+  assert.equal(described[3].text, "Gate code 12\nPark behind");
+  assert.equal(described[4], null);
   const enableLink = testPage.getByRole("link", { name: "Enable recoloring" });
   assert.equal(await enableLink.getAttribute("href"), "https://mini.tail8b0808.ts.net:9443/auth/login?recolor=1");
   await enableLink.evaluate(link => { link.addEventListener("click", event => event.preventDefault()); link.click(); });

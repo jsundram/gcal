@@ -216,7 +216,9 @@ dialog h3 { margin:13px 0 4px; font-size:14px; }
 dialog p,dialog label,dialog a,dialog select { font-size:13px; }
 dialog p { margin:6px 0; }
 .calendar-tag { display:inline-block; border-left:3px solid var(--event-color); padding-left:5px; color:var(--muted); font-size:12px; }
-.description { white-space:pre-wrap; }
+.description { margin:6px 0; font-size:13px; white-space:pre-wrap; }
+.description.flowed { white-space:normal; }
+.description ul,.description ol { margin:6px 0; padding-inline-start:20px; }
 .detail-location { font-weight:650; }
 .birthday-copies button { display:block; min-height:44px; text-align:left; color:var(--accent); }
 .appearance { display:flex; justify-content:space-between; align-items:center; min-height:34px; }

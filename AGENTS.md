@@ -10,6 +10,7 @@
 - The number beside a date counts appointments only, wherever it stands: timed events that are not cancelled, on the day they start (`isAppointment`).
 - The background of a day tells time and nothing else, in all 4 views (`timeOf`). Gone is gray, or darker in dark mode. Ahead is plain. Today is as plain as a day ahead and gives off light: a lamp behind its date and a halo past its edges, below every event. Nothing else glows. Weekends, empty hours and headings have no shade of their own. Dates gone by are quiet. Where days are small, today gets 1 more mark in the accent color: a disc in Month, an outline in Year. Weekdays are written alike everywhere, as in Wed. Event colors never change for this.
 - Day keeps Month's page: 8 to midnight, with noon and 5 at the same heights every day. Between them the hours stretch. The start of an event is a fact and its length mostly a guess, so an event weighs its length plus a bit over an hour (`elasticDay`). A part of the day grows only when its events could not be read. Events at the same time stand side by side. An event before 8 opens the morning earlier.
+- Details show a description as it was meant to look: text, plain formatting, lists and links, made anew from an allowlist (`describe`). Never put a description into the page as HTML. Anyone who sends an invitation writes it.
 - Compact views drop an opening "The", "Stay at" or "Reservation at". Day, details and accessible names keep the whole title.
 
 ## Design

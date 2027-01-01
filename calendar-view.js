@@ -511,6 +511,52 @@ function fitMonth(month, budget) {
   }
 }
 
+const markup = /<(html|body|div|p|br|a|b|strong|i|em|u|s|span|font|h[1-6]|ul|ol|li|table|blockquote|img|meta)[\s/>]|&(nbsp|amp|lt|gt|quot|#\d+);/i;
+const kept = { B: "b", STRONG: "b", I: "i", EM: "i", U: "u", S: "s", BR: "br", UL: "ul", OL: "ol", LI: "li", P: "p",
+  DIV: "div", TR: "div", BLOCKQUOTE: "div", ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(level => ["H" + level, "b"])) };
+const dropped = "head,title,style,script,noscript,template,iframe,object,embed,svg,math,img,video,audio,form,[hidden]";
+
+// Anyone who sends an invitation writes its description. So its markup is read in a document that runs and loads nothing,
+// and only its text, plain formatting and links are made anew here. No attribute comes along but the address of a link.
+function describe(source) {
+  const result = node("div", "description");
+  if (!markup.test(source)) { result.textContent = source.trim(); return result.textContent && result; }
+  const page = new DOMParser().parseFromString(source, "text/html");
+  page.querySelectorAll(dropped).forEach(element => element.remove());
+  // Without blocks or breaks, the line ends of the source are the only ones there are.
+  const isFlowed = Boolean(page.body.querySelector("div,p,br,ul,ol,table,blockquote,h1,h2,h3,h4,h5,h6"));
+  result.classList.toggle("flowed", isFlowed);
+  const copy = (from, to) => {
+    for (const child of from.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) { to.append(isFlowed ? child.data.replace(/\s+/g, " ") : child.data); continue; }
+      if (child.nodeType !== Node.ELEMENT_NODE || child.style?.display === "none") continue;
+      const made = child.tagName === "A" ? outside(child.getAttribute("href")) : kept[child.tagName] && node(kept[child.tagName]);
+      copy(child, made || to);
+      if (!made) continue;
+      if (made.tagName !== "BR" && !made.textContent.trim() && !made.querySelector("br")) continue;
+      if (/^H\d$/.test(child.tagName)) { const line = node("p"); line.append(made); to.append(line); }
+      else to.append(made);
+    }
+  };
+  copy(page.body, result);
+  // Mail programs pad a note with empty lines.
+  for (const end of ["firstChild", "lastChild"]) {
+    while (result[end] && !result[end].textContent.trim()) result[end].remove();
+  }
+  result.querySelectorAll("br").forEach(line => { if (line.previousSibling?.nodeName === "BR" && line.previousSibling.previousSibling?.nodeName === "BR") line.remove(); });
+  return result.textContent.trim() && result;
+}
+function outside(address) {
+  let url;
+  try { url = new URL(address); } catch { return null; }
+  if (!["https:", "http:", "mailto:", "tel:"].includes(url.protocol)) return null;
+  const link = node("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
 export function showDetails(dialog, event, labels, onEvent) {
   const body = dialog.querySelector("#detail-body");
   const title = node("h2");
@@ -542,7 +588,8 @@ export function showDetails(dialog, event, labels, onEvent) {
   if (labels) body.append(labels);
   body.append(...lines.map(line => node("p", "detail-time", line)));
   if (event.location) body.append(node("p", "detail-location", event.location));
-  if (event.description) body.append(node("p", "description", event.description));
+  const description = event.description && describe(event.description);
+  if (description) body.append(description);
   const alsoListed = [event.birthdayCopies, event.copies].flatMap(copies => copies || []);
   if (alsoListed.length) {
     const copies = node("section", "birthday-copies");

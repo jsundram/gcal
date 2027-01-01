@@ -7,7 +7,7 @@ import { startShell } from "./pwa.js";
 import { inward, plan, read, run } from "./scene.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v20";
+const APP_V = "gcal-v21";
 const REFRESH_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MOTION_MS = 2000;
