@@ -103,7 +103,8 @@ test("each page is 1 day, today comes first, and the arrows reach every event", 
       const tree = widget.render(ctx), shown = texts(tree), offset = [0, 1, 2, 3].find(n => String(localDate(addDays(day, n)).getDate()) === shown[0]);
       if (!page) assert.equal(offset, 0, `${family} at ${now}`);
       if (!page) assert.equal(shown.includes("Clear"), now > 20);
-      for (const text of shown.slice(3)) if (text in own) { seen.add(text); assert.equal(offset, own[text], `${family} page ${page}: ${text}`); }
+      for (const text of shown.slice(2)) if (text in own) { seen.add(text); assert.equal(offset, own[text], `${family} page ${page}: ${text}`); }
+      assert.ok(buttons(tree).some(b => b.action === "refresh" && b.label.endsWith(", refresh")), `${family} page ${page}: the date refreshes`);
       const later = buttons(tree).find(b => b.action === "later");
       if (!later || later.hidden) break;
     }
@@ -142,7 +143,7 @@ test("a trip under way is only an initial, and only today", () => {
   const { widget } = load(nodes), isNode = a => Array.isArray(a.args), texts = ({ args, type }) => type === "Text" ? [String(args[0])] : args.filter(isNode).flatMap(texts);
   const camp = { ...timed("Camp", 0, 0), start: { dateTime: at(15, 0, addDays(day, -1)) }, end: { dateTime: at(11, 0, addDays(day, 3)) } };
   const show = (events, page = 0) => texts(widget.render({ family: "small", width: 162, height: 162, now: +new Date(at(7)), locale: "en-US", units: { hours: 12 }, state: { events: rowsOf({ events }), at: 1, labels: {}, open: {}, page: { small: page } } }));
-  assert.deepEqual(show([camp, timed("Call", 9, 10), timed("Lunch", 12, 13)]).slice(2), ["2 left", "C", "Call", "9a", "1h", "Lunch", "12p", "1h"]);
+  assert.deepEqual(show([camp, timed("Call", 9, 10), timed("Lunch", 12, 13)]).slice(2), ["C", "Call", "9a", "1h", "Lunch", "12p", "1h"]);
   assert.deepEqual(show([camp]).slice(2), ["Clear", "C"]);
   const tomorrow = { ...timed("Tomorrow", 0, 0), start: { dateTime: at(9, 0, addDays(day, 1)) }, end: { dateTime: at(10, 0, addDays(day, 1)) } };
   assert.ok(!show([camp, tomorrow], 1).includes("C"));

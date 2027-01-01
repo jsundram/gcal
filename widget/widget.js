@@ -252,12 +252,14 @@ const strip = (ctx, { e, k, h, lines, sub, place, width, low = 0 }, wide) => {
         place ? small(place) : null)));
 };
 const dayName = (ctx, day, long) => (long ? say(day, ctx.locale, { weekday: "long", month: "short", day: "numeric" }) : say(day, ctx.locale, { weekday: "short" }) + " " + say(day, ctx.locale, { day: "numeric" }));
-// The date of the page leads, as large as the line of the arrows lets it.
+// The date of the page leads, as large as the line of the arrows lets it. Today says no more than its weekday, unless it is clear.
+// A tap on a date loads the calendar again, which also leads back to today. In small it is the only way.
+const reload = (ctx, day, props, ...parts) => Button({ action: "refresh", ...props, label: dayName(ctx, day, true) + ", refresh" }, ...parts);
 const pageName = (ctx, { day, list }) => {
   const today = dayOf(ctx.now), small = ["small", "medium"].includes(ctx.family), n = list.length;
-  const about = day === today ? (n ? n + " left" : "Clear") : small ? say(day, ctx.locale, { month: "short" }) : (day === today + 1 ? "Tomorrow" : say(day, ctx.locale, { month: "long" })) + " · " + n + (n > 1 ? " events" : " event");
+  const about = day === today ? (n ? null : "Clear") : small ? say(day, ctx.locale, { month: "short" }) : (day === today + 1 ? "Tomorrow" : say(day, ctx.locale, { month: "long" })) + " · " + n + (n > 1 ? " events" : " event");
   return [t(say(day, ctx.locale, { day: "numeric" }), { font: 28, weight: "light", fixedSize: true }),
-    VStack({ align: "leading", spacing: 0, ...LEFT }, t(say(day, ctx.locale, { weekday: small ? "short" : "long" }), { color: day === today ? accent : ink, height: LINE, minScale: 0.8, ...LEFT }), t(about, { weight: "regular", color: muted, height: LINE, minScale: 0.8, ...LEFT }))];
+    VStack({ align: "leading", spacing: 0, ...LEFT }, t(say(day, ctx.locale, { weekday: small ? "short" : "long" }), { color: day === today ? accent : ink, height: LINE, minScale: 0.8, ...LEFT }), about && t(about, { weight: "regular", color: muted, height: LINE, minScale: 0.8, ...LEFT }))];
 };
 
 // A tap needs 32 points. A thinner row borrows them from the free time around it, then from a neighbor that keeps 32 itself and all its words.
@@ -369,7 +371,7 @@ widget = {
   layout: 2,
   initialState: { events: [], at: 0, past: 0, labels: {}, open: {}, page: {}, more: {} },
   refreshMinutes: EVERY,
-  leftOut: { small: ["refresh"], large: ["more", "less"], extraLarge: ["more", "less"] },
+  leftOut: { large: ["more", "less"], extraLarge: ["more", "less"] },
   async load(ctx) {
     const today = dayOf(ctx.now), from = e => e.a ?? atClock(e.d), iso = day => new Date(atClock(day)).toISOString();
     const r = await fetch(API + "widget?start=" + iso(today) + "&end=" + iso(today + DAYS));
@@ -412,7 +414,7 @@ widget = {
     const corner = f === "small" ? null : VStack({ padding: { top: EDGE, trailing: EDGE } }, refresh);
     const flat = agenda(s.events, ctx.now).flatMap(({ list }) => list);
     if (!s.at) return ZStack({ ...root, align: "topTrailing" },
-      VStack({ align: "leading", spacing: 4, padding: 20, ...FULL, frameAlign: "leading" }, t(dayName(ctx, dayOf(ctx.now)), { font: 15, weight: "bold", color: accent }), Spacer(),
+      VStack({ align: "leading", spacing: 4, padding: 20, ...FULL, frameAlign: "leading" }, reload(ctx, dayOf(ctx.now), { height: 32, minWidth: 64, frameAlign: "leading" }, t(dayName(ctx, dayOf(ctx.now)), { font: 15, weight: "bold", color: accent, height: 32, minWidth: 64, frameAlign: "topLeading" })), Spacer(),
         t(ctx.loadError ? "Can't reach mini" : "Loading", { font: 17, minScale: 0.8 }), t(ctx.loadError ? "Check Tailscale" : "Calendar", { weight: "regular", color: muted })), corner);
     const chosen = s.events[s.open?.[f]], place = flat.indexOf(chosen);
     if (chosen && place >= 0) return ZStack({ ...root, align: "topLeading" }, s.more?.[f] >= 0 && labelsOf(ctx, chosen).length ? allTiles(ctx, chosen, s.more[f]) : detail(ctx, chosen, s.events.indexOf(flat[place + 1])));
@@ -446,7 +448,7 @@ widget = {
     const later = turn(1, "caret-right", "Later"), arrows = trips ? [trips, later] : pages.length > 1 ? [turn(-1, "caret-left", "Earlier"), later] : null;
     const bleed = views.length > 1 ? (W - GAP) / 2 : W;
     return VStack({ ...root, align: "leading", spacing: GAP, frameAlign: "topLeading" },
-      header(W, TOP, HStack({ spacing: 6, padding: { leading: PAD }, ...UP, ...LEFT }, pageName(ctx, day)), arrows, f === "small" ? null : refresh),
+      header(W, TOP, reload(ctx, day.day, { height: TOP, ...LEFT }, HStack({ spacing: 6, height: TOP, padding: { leading: PAD }, ...UP, ...LEFT }, pageName(ctx, day))), arrows, f === "small" ? null : refresh),
       HStack({ align: "top", spacing: GAP }, views.map(({ width, rows, wide }, i) => ZStack({ align: "topLeading", width: bleed, height: room + EDGE, frameAlign: "topLeading" }, bands(rows, bleed, room, begin && !i, end && i === views.length - 1),
         VStack({ padding: { leading: i ? 0 : EDGE } }, VStack({ align: "leading", spacing: 0, width }, taps(ctx, rows, wide)))))));
   },

@@ -1,8 +1,8 @@
 {
- "skill": "f578aba9.096b30ef",
+ "skill": "97be1c24.0d203ea0",
  "harness": "1.1",
  "name": "gcal Today",
- "prompt": "An iOS widget for my gcal app (reads its own server over Tailscale, with its label colors) to replace the 2x2 Outlook calendar widget on my Home Screen. As with my quartet log widget I prioritize data density, elegance, efficiency. No wasted space, use the app's own priorities for the day view. Colors must not look washed out. Tapping an event shows its details and lets me change its color label, as in the app, instead of opening Google Calendar.",
+ "prompt": "An iOS widget for my gcal app (reads its own server over Tailscale, with its label colors) to replace the 2x2 Outlook calendar widget on my Home Screen. As with my quartet log widget I prioritize data density, elegance, efficiency. No wasted space, use the app's own priorities for the day view. Colors must not look washed out. Tapping an event shows its details and lets me change its color label, as in the app, instead of opening Google Calendar. Tapping the date refreshes it.",
  "look": {
   "level": 2,
   "style": "Solid agenda",
