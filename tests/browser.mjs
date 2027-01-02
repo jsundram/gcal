@@ -30,14 +30,18 @@ try {
       await page.goto(root + "?demo=typical");
       await page.waitForSelector(".week-row .event");
       const metrics = await page.evaluate(() => {
-        const scroller = document.querySelector(".scroll");
+        const scroller = document.querySelector(".scroll"), { start, end } = document.querySelector("#app").dataset;
+        // Week draws days beyond the screen so it can scroll on. The 7 on screen fill it.
+        const shown = [...document.querySelectorAll(".week-row")].filter(row => row.dataset.day >= start && row.dataset.day < end);
+        const head = document.querySelector(".matrix-head").offsetHeight;
         return {
-          content: scroller.scrollHeight, height: scroller.clientHeight,
+          content: head + shown.reduce((sum, row) => sum + row.offsetHeight, 0),
+          height: scroller.clientHeight - document.querySelector(".status-row").offsetHeight,
           right: document.querySelector(".cells").getBoundingClientRect().right,
           width: scroller.clientWidth, scrollWidth: scroller.scrollWidth,
-          rows: document.querySelectorAll(".week-row").length,
-          events: document.querySelectorAll(".event").length,
-          paintedHeight: document.querySelector(".matrix").offsetHeight,
+          rows: shown.length,
+          events: shown.reduce((sum, row) => sum + row.querySelectorAll(".event").length, 0),
+          paintedHeight: head + shown.reduce((sum, row) => sum + row.offsetHeight, 0),
           strandedTimes: [...document.querySelectorAll(".event-time")].filter(time => {
             const range = document.createRange();
             range.setStart(time.nextSibling, 1);
@@ -51,7 +55,7 @@ try {
       assert.equal(metrics.right, width);
       assert.equal(metrics.width, metrics.scrollWidth);
       assert.equal(metrics.strandedTimes, 0, JSON.stringify(metrics));
-      assert.ok(metrics.content <= metrics.height, JSON.stringify(metrics));
+      assert.ok(metrics.content <= metrics.height && metrics.content > metrics.height - 8, JSON.stringify(metrics));
       assert.ok(metrics.events >= 20 && metrics.events <= 30);
       assert.deepEqual(errors, []);
       console.log(`${width}×${height} ${colorScheme}: ${metrics.events} cards, ${metrics.paintedHeight}px matrix within ${metrics.height}px scroll area, paint check ${Math.round(metrics.elapsed)} ms`);
@@ -74,7 +78,7 @@ try {
         assert.equal(await current.locator("b").textContent(), "30");
         assert.equal(await current.locator(".event-count").textContent(), "4");
         assert.equal(await page.locator(".this-weekday").textContent(), "Mon");
-        assert.equal(await page.locator(".month-date.past").count(), 35);
+        assert.equal(await page.evaluate(() => { const { start, end } = document.querySelector("#app").dataset; return [...document.querySelectorAll(".month-date.past")].filter(day => day.dataset.day >= start && day.dataset.day < end).length; }), 35);
         await page.screenshot({ path: join(output, "month-402-light.png") });
         await page.getByRole("button", { name: "Year", exact: true }).click();
         const rows = page.locator(".year-week");
@@ -91,7 +95,7 @@ try {
         await page.getByRole("button", { name: "Month", exact: true }).click();
         assert.deepEqual(await grounds(), inYear);
         await page.getByRole("button", { name: "Day", exact: true }).click();
-        assert.equal(await page.locator(".scroll").evaluate(day => getComputedStyle(day).backgroundColor + (/ (7|16|40)px /.test(getComputedStyle(day).boxShadow) ? " lit" : "")), inYear.now);
+        assert.equal(await page.locator(".agenda").evaluate(day => getComputedStyle(day).backgroundColor + (/ (7|16|40)px /.test(getComputedStyle(day).boxShadow) ? " lit" : "")), inYear.now);
         await page.getByRole("button", { name: "Week", exact: true }).click();
         const inWeek = await grounds();
         assert.deepEqual([inWeek.now, inWeek.ahead], [inYear.now, inYear.ahead]);
@@ -121,8 +125,15 @@ try {
   await page.clock.setFixedTime(new Date("2026-11-30T14:30:00-05:00"));
   await page.goto(root + "?demo=empty");
   await page.waitForSelector(".event");
-  assert.equal(await page.locator(".event").count(), 1);
-  const sparseTitle = await page.locator(".event-text").evaluate(el => ({
+  // Week draws the days beside the screen too. These checks are about the 7 on screen.
+  const shownDays = () => page.evaluate(() => {
+    const { start, end } = document.querySelector("#app").dataset;
+    return [...document.querySelectorAll(".week-row")].map(row => row.dataset.day).filter(day => day >= start && day < end);
+  });
+  const shown = (days, selector) => page.locator(days.map(day => `.week-row[data-day="${day}"] ${selector}`).join(", "));
+  const emptyWeek = await shownDays();
+  assert.equal(await shown(emptyWeek, ".event").count(), 1);
+  const sparseTitle = await shown(emptyWeek, ".event-text").evaluate(el => ({
     visible: el.clientHeight, content: el.scrollHeight, lines: getComputedStyle(el).getPropertyValue("--lines"),
   }));
   assert.equal(sparseTitle.visible, sparseTitle.content, JSON.stringify(sparseTitle));
@@ -130,14 +141,15 @@ try {
   await page.screenshot({ path: join(output, "week-402-empty.png") });
   await page.goto(root + "?demo=busy");
   await page.waitForSelector(".event");
-  assert.ok(await page.locator(".event").count() >= 45);
-  assert.ok(await page.locator(".event-text").evaluateAll(nodes => nodes.some(el => el.scrollHeight > el.clientHeight)));
-  assert.ok(await page.locator(".scroll").evaluate(el => el.scrollHeight > el.clientHeight));
+  const busyWeek = await shownDays();
+  assert.ok(await shown(busyWeek, ".event").count() >= 45);
+  assert.ok(await shown(busyWeek, ".event-text").evaluateAll(nodes => nodes.some(el => el.scrollHeight > el.clientHeight)));
   await page.locator(".scroll").evaluate(el => el.scrollTop = el.scrollHeight);
   assert.ok(await page.getByRole("button", { name: "Week", exact: true }).evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
-  await page.locator(".scroll").evaluate(el => el.scrollTop = 0);
+  await page.getByRole("button", { name: "Today" }).click();
+  await page.waitForFunction(first => document.querySelector("#app").dataset.start === first, busyWeek[0]);
   await page.screenshot({ path: join(output, "week-402-busy.png") });
-  const firstDay = page.locator(".week-row").first();
+  const firstDay = page.locator(`.week-row[data-day="${busyWeek[0]}"]`);
   assert.equal(await firstDay.locator(".birthday-name").textContent(), "Jen");
   assert.equal(await firstDay.getByText("Early train", { exact: true }).evaluate(node => node.tagName), "S");
   await firstDay.locator(".day-label").click();
@@ -148,7 +160,7 @@ try {
   assert.match(await page.locator("#detail-title").textContent(), /Jennifer Example’s birthday/);
   await page.getByRole("button", { name: "Close event details" }).click();
   await page.getByRole("button", { name: "Month", exact: true }).click();
-  assert.equal(await page.locator(".month-week").count(), 6);
+  assert.equal(await page.evaluate(() => { const { start, end } = document.querySelector("#app").dataset; return [...document.querySelectorAll(".month-week")].filter(row => { const day = row.querySelector("[data-day]").dataset.day; return day >= start && day < end; }).length; }), 6);
   const monthBands = page.locator(".month-clock").first().locator("span");
   assert.deepEqual(await monthBands.allTextContents(), ["AM", "PM", "EVE"]);
   assert.deepEqual(await page.locator(".month").evaluate(month => [

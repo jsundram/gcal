@@ -1,6 +1,6 @@
 # gcal
 
-A Google Calendar PWA for iPhone with optional event recoloring. The week is a full-width matrix with seven day rows and AM, PM, and EVE columns. Tap an event for its complete details, or use D / W / M / Y to change views.
+A Google Calendar PWA for iPhone with optional event recoloring. The week is a full-width matrix with seven day rows and AM, PM, and EVE columns. Tap an event for its complete details, or use D / W / M / Y to change views. Week and Month scroll on a row at a time, so the screen can show any 7 days or any run of weeks. Swipe Day sideways for the day before or after. Tap the title to refresh.
 
 **[Open gcal](https://jsundram.github.io/gcal/)** · **[Visual reference](docs/visual-reference.md)** · **[Privacy policy](https://jsundram.github.io/gcal/privacy.html)**
 
@@ -72,5 +72,5 @@ GCAL_PLAYWRIGHT=/tmp/gcal-browser/node_modules/playwright-core/index.mjs node te
 
 - gcal uses vanilla HTML, CSS, and JavaScript from [pwa-starter](https://github.com/jsundram/pwa-starter/tree/7774b18). It retains the install hint, theme and safe-area handling, standalone pull-to-refresh, icon scripts, cache repair, version guard, and update notification. Bump the numeric version in both `sw.js` and `app.js` when editing precached files. Analytics is disabled.
 - GitHub Pages keeps the installable shell public and available independently of the mini. The Calendar API proxy stays in the tailnet. Interactive OAuth uses an HTTP-only, Secure, SameSite=Lax state cookie, OAuth state, and PKCE. Safari handles sign-in, and the installed app sees the result on its next API request. The mini keeps Google tokens server-side.
-- IndexedDB stores fetched days separately from the service worker’s shell. A complete successful fetch replaces each day in the requested window, including empty days. The app prefetches the neighboring weeks and refreshes foreground data every five minutes. API failures preserve earlier results and show availability or freshness.
+- IndexedDB stores fetched days separately from the service worker’s shell. A complete successful fetch replaces each day in the requested window, including empty days. The app prefetches the days that Week, Month, and Day draw beyond the screen, nearest first, and refreshes foreground data every five minutes. API failures preserve earlier results and show availability or freshness.
 - The device time zone determines timed events’ day and band. Leading times such as `7 p.m.` or `11am–1:45pm` determine the displayed time for timed events and single-day all-day entries. A title range sets both times. A start-only title keeps the recorded duration of a timed event. The details retain Google’s original times. All-day dates use Google’s exclusive end date. Events continuing past midnight receive a subsequent-day indicator. A timed event occupies its starting band even if it extends into another band.

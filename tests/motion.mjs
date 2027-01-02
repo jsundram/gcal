@@ -137,13 +137,23 @@ const checks = {
   },
   async "a move back returns to where the view was scrolled"() {
     const { page, tap, rest, done } = await open({ size: [375, 420] });
-    const top = await page.locator("#scroll").evaluate(scroll => { scroll.scrollTop = 120; return scroll.scrollTop; });
-    assert.ok(top > 50);
+    const before = await page.locator("#title").textContent();
+    await page.locator("#scroll").evaluate(scroll => { scroll.scrollTop += 120; });
+    // Week scrolls on a row at a time, and its heading follows the first day on screen once the scroll is at rest.
+    await page.waitForFunction(before => document.querySelector("#title").textContent !== before, before);
+    await pause(300);
+    // The first day on screen and where it stands, just below the labels that stay on top.
+    const place = () => page.evaluate(() => {
+      const { start } = document.querySelector("#app").dataset, row = document.querySelector(`.week-row[data-day="${start}"]`);
+      return [start, document.querySelector("#title").textContent, Math.round(row.getBoundingClientRect().top - document.querySelector(".matrix-head").getBoundingClientRect().bottom) || 0];
+    });
+    const scrolled = await place();
+    assert.notEqual(scrolled[1], before);
     await tap("Day");
     await pause(200);
     await tap("Week");
     await rest("Week");
-    assert.equal(await page.locator("#scroll").evaluate(scroll => scroll.scrollTop), top);
+    assert.deepEqual(await place(), scrolled);
     await done();
   },
   // The first and last frame are the real views, on every size, on awkward days.

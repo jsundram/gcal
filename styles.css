@@ -60,7 +60,7 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 }
 .band:last-child { border-right:0; }
 .band-hours { display:block; color:var(--muted); font-size:9px; font-weight:550; margin-top:2px; }
-.week-row { border-bottom:1px solid var(--line); min-height:var(--minimum); }
+.week-row { border-bottom:1px solid var(--line); min-height:max(var(--minimum),var(--row,0px)); }
 .day-label {
   display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding:5px 0 3px;
   border-right:1px solid var(--line); font-weight:750;
@@ -92,6 +92,16 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .birthday-name { min-width:0; overflow:hidden; white-space:nowrap; }
 .birthday-mark { flex:none; display:grid; place-items:center; width:9px; height:9px; font-size:8px; line-height:1; overflow:hidden; }
 .status-row { display:flex; align-items:center; gap:8px; min-height:29px; padding:2px 6px; }
+/* Week and Month run on past the screen, and a day can be taller than it. Then the status stays at the bottom, over the page. */
+.scroll.rolling,.scroll.paged { overflow-x:hidden; }
+.scroll.rolling .status-row,.scroll.paged .status-row { position:sticky; bottom:0; z-index:3; margin-top:calc(-1 * var(--status,29px)); }
+.scroll.rolling .status-row { background:var(--paper); }
+.scroll.rolling { scroll-snap-type:y mandatory; }
+.scroll.rolling .week-row,.scroll.rolling .month-week { scroll-snap-align:start; }
+.scroll.rolling .matrix-head,.scroll.rolling .month-weekdays { position:sticky; top:0; z-index:3; }
+#app.swiping { position:relative; will-change:transform; }
+.agenda.swipe-page { position:absolute; inset-inline-start:0; width:100%; }
+#title { cursor:pointer; -webkit-tap-highlight-color:transparent; }
 #status { color:var(--muted); font-size:11px; margin:0; }
 #connect { margin-left:auto; color:var(--accent); white-space:nowrap; font-size:12px; font-weight:700; min-height:30px; }
 .footer { position:relative; padding:5px 0 max(5px,env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
@@ -100,12 +110,12 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .views button + button { border-left:1px solid var(--line); }
 .views button[aria-pressed="true"] { background:var(--ink); color:var(--paper); }
 .ver { position:absolute; top:7px; right:6px; color:var(--accent); font-size:11px; text-decoration:underline; }
-.agenda { --label:32px; position:relative; }
+.agenda { --label:32px; position:relative; padding-bottom:var(--status,0px); }
 .day-head { display:grid; gap:2px; padding-inline-start:var(--label); }
 .day-head:not(:empty) { padding-block:2px; border-bottom:1px solid var(--line); }
 .day-plot { position:relative; }
 .day-field { position:absolute; inset:0; inset-inline-start:var(--label); }
-.day-rail { position:absolute; inset-block:0; inset-inline-start:calc(var(--label) - 1px); width:1px; background:var(--line); }
+.day-rail { position:absolute; inset-block:0 var(--status,0px); inset-inline-start:calc(var(--label) - 1px); width:1px; background:var(--line); }
 .day-rule { position:absolute; inset-inline:0; height:1px; background:var(--line); }
 .day-band { position:absolute; z-index:2; inset-inline-start:0; width:calc(var(--label) - 1px); padding-top:5px; text-align:center; font-size:11px; line-height:1.1; font-weight:750; color:var(--muted); }
 .agenda .event { display:flex; flex-direction:column; justify-content:flex-start; overflow:hidden; padding:3px 5px; font-size:15px; line-height:19px; }
@@ -197,7 +207,7 @@ h1 { margin:1px 0 0; font-size:clamp(17px, 5.9vw, 26px); line-height:1.08; lette
 .week-row.now { background-image:radial-gradient(230px 110px at 16px 24px,rgb(var(--light) / var(--lamp)),transparent); }
 .month-date.now { background-image:radial-gradient(75px 100px at 13px 13px,rgb(var(--light) / var(--lamp)),transparent); }
 .year-day.now { background-image:radial-gradient(26px 10px at 50% 50%,rgb(var(--light) / var(--lamp)),transparent); box-shadow:var(--rule,0 0 transparent),0 0 7px 3px rgb(var(--light) / var(--halo)); }
-.scroll.now { background-image:radial-gradient(480px 400px at 20px 0,rgb(var(--light) / var(--lamp)),transparent); box-shadow:inset 0 0 40px 0 rgb(var(--light) / var(--halo)); }
+.agenda.now { background-image:radial-gradient(480px 400px at 20px 0,rgb(var(--light) / var(--lamp)),transparent); box-shadow:inset 0 0 40px 0 rgb(var(--light) / var(--halo)); }
 .event,.month-header-event,.month-day-heading,.day-label,.year-ring,.year-month,.month-weekdays,.matrix-head,.year-head { position:relative; z-index:2; }
 .month-block,.month-event-name,.year-bar { z-index:2; }
 .now .day-band,.now .event-count { color:var(--ink); }

@@ -189,8 +189,9 @@ function daySpan(event, day) {
   return { event, from, to: Math.min(1440, to > from ? to : from + 60) };
 }
 
-function dayView({ selected, groups, onEvent, loaded, preview }) {
-  const agenda = node("div", "agenda"), head = node("div", "day-head"), plot = node("div", "day-plot"), field = node("div", "day-field");
+export function dayView({ selected, groups, today, onEvent, loaded, preview }) {
+  // A day's page carries its own time, so a swipe moves the day's color with its events.
+  const agenda = node("div", "agenda " + timeOf(selected, today)), head = node("div", "day-head"), plot = node("div", "day-plot"), field = node("div", "day-field");
   const events = displayEvents(groups.get(selected)), timeless = event => event.allDay || event.continuation;
   const spans = sideBySide(events.filter(event => !timeless(event)).map(event => daySpan(event, selected)));
   const position = elasticDay(spans);
@@ -428,10 +429,17 @@ export function renderCalendar(container, mode, options) {
   container.replaceChildren(views[mode](options));
 }
 
+// Week and Month draw more rows than the screen shows, so a scroll can run on. The rows on screen are fitted.
+function onScreen(app, rows) {
+  const { start, end } = app.dataset;
+  return start ? rows.filter(row => { const day = (row.dataset.day ? row : row.querySelector("[data-day]")).dataset.day; return day >= start && day < end; }) : rows;
+}
+
 export function fitCalendar(app, scroll) {
-  const budget = scroll.clientHeight - scroll.querySelector(".status-row").offsetHeight;
+  const status = scroll.querySelector(".status-row").offsetHeight, budget = scroll.clientHeight - status;
+  scroll.style.setProperty("--status", `${status}px`);
   const month = app.querySelector(".month");
-  if (month) fitMonth(month, budget);
+  if (month) fitMonth(month, budget, onScreen(app, [...month.querySelectorAll(".month-week")]));
   const year = app.querySelector(".year");
   if (year) {
     const lines = [...year.querySelectorAll(".year-week")].reduce((sum, row) => sum + Number(row.style.getPropertyValue("--lines")), 0);
@@ -439,27 +447,38 @@ export function fitCalendar(app, scroll) {
     // Whole device pixels keep every row, bar and ring the same height.
     year.style.setProperty("--line", `${Math.floor(line * devicePixelRatio) / devicePixelRatio}px`);
   }
-  const agenda = app.querySelector(".agenda");
-  if (agenda) fitDay(agenda, budget);
+  for (const agenda of app.querySelectorAll(".agenda")) fitDay(agenda, budget);
   const grid = app.querySelector(".matrix");
   if (!grid) return;
+  const rows = onScreen(app, [...grid.querySelectorAll(".week-row")]), head = grid.querySelector(".matrix-head").offsetHeight;
+  const height = () => head + rows.reduce((sum, row) => sum + row.offsetHeight, 0);
+  grid.style.setProperty("--row", "0px");
   grid.classList.remove("tight");
   grid.style.setProperty("--lines", "2");
-  if (grid.offsetHeight > budget) grid.classList.add("tight");
+  if (height() > budget) grid.classList.add("tight");
   let previous = 2;
   for (const count of [3, 4, 5, 6, 8, 12, 1000]) {
     grid.style.setProperty("--lines", count);
-    if (grid.offsetHeight > budget) {
+    if (height() > budget) {
       grid.style.setProperty("--lines", previous);
       break;
     }
     previous = count;
-    if (![...grid.querySelectorAll(".event-text")].some(text => text.scrollHeight > text.clientHeight + 1)) break;
+    if (!rows.some(row => [...row.querySelectorAll(".event-text")].some(text => text.scrollHeight > text.clientHeight + 1))) break;
   }
+  // The days on screen fill it. A fuller day keeps the height it needs, and the others share the rest equally, so an empty day stays empty.
+  const needs = rows.map(row => row.offsetHeight);
+  let share = (budget - head) / rows.length;
+  for (let pass = 0; pass < rows.length; pass++) {
+    const full = needs.filter(need => need > share);
+    const next = (budget - head - full.reduce((sum, need) => sum + need, 0)) / (rows.length - full.length || 1);
+    if (Math.abs(next - share) < .5) break;
+    share = next;
+  }
+  grid.style.setProperty("--row", `${Math.max(0, Math.floor(share))}px`);
 }
 
-function fitMonth(month, budget) {
-  const rows = [...month.querySelectorAll(".month-week")];
+function fitMonth(month, budget, rows) {
   const headerHeight = month.querySelector(".month-weekdays").offsetHeight
     + rows.reduce((height, row) => height + row.querySelector(".month-day-header").offsetHeight + 1, 0);
   const height = Math.max(26, Math.floor((budget - headerHeight) / rows.length));

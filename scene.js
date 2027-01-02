@@ -30,7 +30,7 @@ function rgba(color) {
 const mix = (a, b, t) => `rgba(${a.map((value, index) => index < 3 ? Math.round(lerp(value, b[index], t)) : lerp(value, b[index], t)).join()})`;
 
 // ---- What stands where in a view, read while it is on the page ----
-export function read({ shell, scroll, app, title, period, mode, selected }) {
+export function read({ shell, scroll, app, title, period, mode, selected, range }) {
   const base = shell.getBoundingClientRect(), port = scroll.getBoundingClientRect(), view = app.firstElementChild;
   const box = element => { const r = element.getBoundingClientRect(); return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height }; };
   const styles = new Map();
@@ -58,7 +58,7 @@ export function read({ shell, scroll, app, title, period, mode, selected }) {
   const wordsOn = card => { const text = card.querySelector(".event-text"), end = text ? box(text).y + box(text).h : Infinity; return wordsIn(card).filter(word => word.meta || word.y + word.h / 2 < end); };
   const paper = rgba(getComputedStyle(document.body).backgroundColor);
   const back = element => { const [r, g, b, a] = rgba(getComputedStyle(element).backgroundColor); return [r, g, b].map((value, index) => value * a + paper[index] * (1 - a)).concat(1); };
-  const top = port.top - base.top, state = { mode, selected, top, scrolled: scroll.scrollTop, W: port.width, H: port.height, days: new Map(), words: new Map(), events: new Map(), rings: new Map(), bars: [], lines: [], head: { h: 0, color: paper } };
+  const top = port.top - base.top, state = { mode, selected, range, top, scrolled: scroll.scrollTop, W: port.width, H: port.height, days: new Map(), words: new Map(), events: new Map(), rings: new Map(), bars: [], lines: [], head: { h: 0, color: paper } };
   const word = (key, items, more) => { if (items[0]) state.words.set(key, { ...items[0], ...more }); };
   const event = (day, id, element, words) => {
     const key = `${day}|${id}`, place = box(element), had = state.events.get(key);
@@ -67,19 +67,23 @@ export function read({ shell, scroll, app, title, period, mode, selected }) {
     state.events.set(key, { day, id, color: rgba(element.style.getPropertyValue("--event-color")), order: had?.order ?? state.events.size, words: [...(had?.words || []), ...words], x: from.x, y: from.y, w: to.x - from.x, h: to.y - from.y });
   };
 
+  // Week and Month draw rows past the screen. A move shows only the days on screen.
+  const { start, end } = app.dataset, shows = day => !start || day >= start && day < end;
+  const weekdayOf = day => (new Date(...day.split("-").map((part, index) => part - (index === 1))).getDay() + 6) % 7;
   for (const cell of view.querySelectorAll("[data-day]")) {
     const day = cell.dataset.day, now = cell.matches(".now");
+    if (!shows(day)) continue;
     state.days.set(day, { ...box(cell), color: back(cell), now, edges: ["month-top", "month-side", "year-foot"].map(name => cell.classList.contains(name)) });
     const date = cell.querySelector(".month-day-heading b, .day-number"), name = cell.querySelector(".dow"), count = cell.querySelector(".event-count");
     if (date) word("date|" + day, wordsIn(date), { day, disc: cell.matches(".month-date.current") ? back(date) : null });
-    if (name) word("weekday|" + (state.days.size - 1), wordsIn(name), { day });
+    if (name) word("weekday|" + weekdayOf(day), wordsIn(name), { day });
     if (count?.textContent) word("count|" + day, wordsIn(count), { day });
     const plot = cell.querySelector(".month-plot"), ring = cell.querySelector(".year-ring");
     if (plot) { const { y, h } = box(plot); state.lines.push({ day, at: [y, y + h * .25, y + h * .5625] }); }
     if (ring) state.rings.set(day, { ...box(ring), members: JSON.parse(ring.dataset.members), colors: [...ring.children].map(arc => rgba(arc.getAttribute("stroke"))) });
   }
   for (const element of view.querySelectorAll("[data-event]")) {
-    if (element.hidden) continue;
+    if (element.hidden || !shows(element.closest("[data-day]")?.dataset.day ?? selected)) continue;
     const { event: id, from, to } = element.dataset;
     if (from) { state.bars.push({ id, from, to, ...box(element), color: rgba(element.style.getPropertyValue("--event-color")), words: wordsIn(element), round: [element.matches(".begins"), element.matches(".ends")] }); continue; }
     event(element.closest("[data-day]")?.dataset.day ?? selected, id, element, element.matches(".month-block") ? [] : wordsOn(element));
@@ -102,6 +106,7 @@ export function read({ shell, scroll, app, title, period, mode, selected }) {
   }
   if (mode === "month") for (const row of view.querySelectorAll(".month-week")) {
     const days = [...row.querySelectorAll("[data-day]")].map(cell => cell.dataset.day), mine = days.includes(selected);
+    if (!shows(days[0])) continue;
     [...row.querySelectorAll(".month-clock span")].forEach((label, index) => word(mine ? "band|" + index : `band|${index}|${days[0]}`, wordsIn(label)));
   }
   if (mode === "year") view.querySelectorAll(".year-month").forEach((label, index) => { if (label.textContent) word(names.includes(label.textContent) ? "month" : "gutter|" + index, wordsIn(label)); });
@@ -113,7 +118,7 @@ export function read({ shell, scroll, app, title, period, mode, selected }) {
     state.label = box(view.querySelector(".day-label")).w;
   }
   if (mode === "day") {
-    state.days.set(selected, { x: 0, y: top, w: port.width, h: Math.max(port.height, box(view).h), color: back(scroll), now: scroll.matches(".now") });
+    state.days.set(selected, { x: 0, y: top, w: port.width, h: Math.max(port.height, box(view).h), color: back(view), now: view.matches(".now") });
     const plot = box(view.querySelector(".day-plot"));
     state.lines.push({ day: selected, at: [plot.y - 1, ...[...view.querySelectorAll(".day-rule")].map(rule => box(rule).y)] });
     state.rail = box(view.querySelector(".day-rail"));

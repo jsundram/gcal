@@ -2,12 +2,12 @@ import { addDays, addMonths, dateKey, localDate, viewRange, keysBetween, normali
 import { apiOrigin, request } from "./calendar-api.js";
 import * as cache from "./calendar-cache.js";
 import { demoData } from "./demo.js";
-import { fitCalendar, heading, period, renderCalendar, showDetails, labelPanel, timeOf } from "./calendar-view.js";
+import { dayView, fitCalendar, heading, period, renderCalendar, showDetails, labelPanel } from "./calendar-view.js";
 import { startShell } from "./pwa.js";
 import { inward, plan, read, run } from "./scene.js";
 
 const VER_PREFIX = "gcal-v";
-const APP_V = "gcal-v24";
+const APP_V = "gcal-v25";
 const REFRESH_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MOTION_MS = 2000;
@@ -36,7 +36,8 @@ let choiceNote = "";
 let selected = dateKey();
 let preferredDay = localDate(selected).getDate();
 let mode = "week";
-let range = viewRange(mode, selected);
+let range = viewRange(mode, selected); // the days on screen; in Week and Month the rows can start anywhere
+let drawn = range; // the days drawn and kept at hand, beyond the screen in Week, Month and Day
 let calendars = [];
 let groups = new Map();
 let coverage = new Map();
@@ -52,6 +53,17 @@ let shown; // what the page shows, which a cache read can leave a moment behind 
 let leaving; // the view that the next paint moves away from
 let scene;
 let fresh = false;
+let manual = false; // a refresh asked for by a tap on the title
+let touching = false, moving = false, waiting = false, restTimer; // a scroll of Week or Month under way
+let swipe; // a day following the finger in Day
+
+const rolling = (view = mode) => view === "week" || view === "month";
+// How many days are drawn on each side of the screen. A scroll that comes to rest near the edge draws anew around it.
+const MARGIN = { day: 7, week: 28, month: 70, year: 0 };
+function around({ start, end }, view = mode) {
+  return { start: addDays(start, -MARGIN[view]), end: addDays(end, MARGIN[view]) };
+}
+const span = ({ start, end }) => keysBetween(start, end).length;
 
 function zone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -83,7 +95,8 @@ function renderStatus() {
     if (partial) status += " · some dates unavailable";
     else if (age != null) status += ` · updated ${age ? age + "m ago" : "just now"}`;
     else status += " · calendar data unavailable";
-  } else if (!complete) status = partial ? "Loading missing dates…" : "Loading calendar…";
+  } else if (manual) status = "Refreshing…";
+  else if (!complete) status = partial ? "Loading missing dates…" : "Loading calendar…";
   $("status").textContent = status;
   $("connect").hidden = isDemoLink || (connected && !needsGoogle());
 }
@@ -92,7 +105,7 @@ const shell = document.querySelector(".shell");
 const canvas = document.createElement("canvas");
 canvas.className = "scene";
 canvas.setAttribute("aria-hidden", "true");
-const look = () => read({ shell, scroll, app, title: $("title"), period: $("period"), ...shown });
+const look = () => read({ shell, scroll, app, title: $("title"), period: $("period"), ...shown, range });
 
 function play(from, to) {
   const deeper = inward(from.mode, to.mode), chart = deeper ? plan(from, to) : plan(to, from);
@@ -122,7 +135,9 @@ function follow(left) {
   if (left.turn) {
     const index = scene?.views.findIndex(view => view.mode === mode) ?? -1;
     if (index < 0) return;
-    scroll.scrollTop = scene.views[index].scrolled;
+    // Week and Month are drawn anew around the days they showed, so those days go back to the top.
+    if (rolling()) place();
+    else scroll.scrollTop = scene.views[index].scrolled;
     scene.aim(index);
     return;
   }
@@ -134,29 +149,63 @@ function follow(left) {
   play(left, look());
 }
 
+// The sample calendar is made for the days drawn. A connected device has them from its cache and the API.
+function eventsFor(days) {
+  if (connected) return groups;
+  const source = demoData(selected, fixture || "typical", days);
+  return normalize(source.events, source.calendars, null, days);
+}
+function renderHeading() {
+  $("title").textContent = heading(mode, selected, range);
+  $("period").textContent = period(mode, selected, range);
+}
+// A page that is still moving under the finger is not drawn anew. It waits until the scroll comes to rest.
+const busy = () => rolling() && (touching || moving);
+function repaint() {
+  if (busy()) waiting = true;
+  else paint();
+}
+function refit() {
+  if (busy()) { waiting = true; return; }
+  fitCalendar(app, scroll);
+  if (rolling()) place();
+}
+const rowsOf = () => [...app.querySelectorAll(mode === "week" ? ".week-row" : ".month-week")];
+const rowDay = row => (row.dataset.day ? row : row.querySelector("[data-day]")).dataset.day;
+const headHeight = () => app.querySelector(".matrix-head, .month-weekdays")?.offsetHeight ?? 0;
+// Puts the first day of the screen just below the labels that stay on top.
+function place() {
+  const row = app.querySelector(`[data-day="${range.start}"]`)?.closest(".week-row, .month-week");
+  if (!row) return;
+  scroll.style.scrollPaddingTop = `${headHeight()}px`;
+  scroll.scrollTop += row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - headHeight();
+}
+
 function paint() {
+  endSwipe();
+  waiting = false;
   const focused = document.activeElement;
   const y = fresh ? 0 : scroll.scrollTop;
   fresh = false;
   const preview = !connected;
-  const source = preview ? demoData(selected, fixture || "typical", ["month", "year"].includes(mode) ? range : null) : null;
-  const events = preview ? normalize(source.events, source.calendars, null, range) : groups;
-  const title = heading(mode, selected, range);
-  $("title").textContent = title;
-  $("period").textContent = period(mode, selected, range);
+  renderHeading();
   $("previous").setAttribute("aria-label", `Previous ${mode}`);
   $("next").setAttribute("aria-label", `Next ${mode}`);
   for (const button of document.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", button.dataset.mode === mode);
   renderCalendar(app, mode, {
-    selected, range, groups: events, today: dateKey(), preview, loaded: coverage.has(selected),
+    selected, range: drawn, groups: eventsFor(drawn), today: dateKey(), preview, loaded: coverage.has(selected),
     onDay: day => navigate(day, "day"),
     onWeek: day => navigate(day, "week"),
     onEvent: openEvent,
   });
-  scroll.className = "scroll" + (mode === "day" ? " " + timeOf(selected, dateKey()) : "");
+  if (rolling()) Object.assign(app.dataset, range);
+  else { delete app.dataset.start; delete app.dataset.end; }
+  scroll.className = "scroll" + (rolling() ? " rolling" : mode === "day" ? " paged" : "");
+  if (!rolling()) scroll.style.scrollPaddingTop = "";
   renderStatus();
   fitCalendar(app, scroll);
-  scroll.scrollTop = y;
+  if (rolling()) place();
+  else scroll.scrollTop = y;
   shown = { mode, selected };
   const left = leaving;
   leaving = null;
@@ -324,11 +373,11 @@ function readDays(rows, ids, timeZone) {
 async function loadView(force = false) {
   const run = ++generation;
   currentZone = zone();
-  range = viewRange(mode, selected);
+  drawn = around(range);
   groups = new Map();
   coverage = new Map();
   if (!connected) { paint(); renderSettings(); return; }
-  const keys = keysBetween(range.start, range.end);
+  const keys = keysBetween(drawn.start, drawn.end);
   try {
     const [info, ...rows] = await cache.read(["info", ...keys]);
     if (run !== generation) return;
@@ -339,7 +388,8 @@ async function loadView(force = false) {
     readDays(rows, activeIds(calendars), currentZone);
   } catch { /* A blocked or evicted cache does not prevent a live read. */ }
   if (run !== generation) return;
-  paint();
+  if (fresh) paint();
+  else repaint();
   renderSettings();
   if (!navigator.onLine) return;
   const oldest = Math.min(...validDays().map(key => coverage.get(key) || 0));
@@ -377,10 +427,19 @@ function dueRanges(everything) {
     .sort((a, b) => distance(a) - distance(b));
 }
 
+// The API answers 45 days at most, so the days beside the screen come in pieces, outward from it.
+function beside(kept, shown) {
+  const pieces = [];
+  for (let end = shown.start, start; end > kept.start; end = start) pieces.push({ start: start = [addDays(end, -42), kept.start].sort().at(-1), end });
+  const after = [];
+  for (let start = shown.end, end; start < kept.end; start = end) after.push({ start, end: end = [addDays(start, 42), kept.end].sort()[0] });
+  return after.flatMap((piece, index) => [piece, pieces[index]]).concat(pieces.slice(after.length)).filter(Boolean);
+}
+
 async function refresh(everything = false) {
   if (!connected || !navigator.onLine || disconnecting) { renderStatus(); return; }
   if (activeRefresh?.generation === generation) return activeRefresh.promise;
-  const run = generation, bounds = range, timeZone = currentZone;
+  const run = generation, bounds = range, kept = drawn, timeZone = currentZone;
   let due = dueRanges(everything);
   if (!due.length && !issue) { renderStatus(); return; }
   const valid = () => run === generation && get(connectedKey);
@@ -407,22 +466,28 @@ async function refresh(everything = false) {
           lastRefresh = saved;
         }
         if (index + 3 >= due.length) issue = "";
-        if (changed || (mode === "day" && !app.querySelector(".event"))) paint();
-        else { renderStatus(); fitCalendar(app, scroll); }
+        if (changed || (mode === "day" && !app.querySelector(".event"))) repaint();
+        else { renderStatus(); refit(); }
       }
       issue = "";
       renderStatus();
       renderSettings();
-      if (["day", "week"].includes(mode)) {
-        const adjacent = { start: addDays(bounds.start, -7), end: addDays(bounds.end, 7) };
-        for (const nearby of [{ start: adjacent.start, end: bounds.start }, { start: bounds.end, end: adjacent.end }]) {
-          if (!valid()) break;
-          const records = await cache.read(keysBetween(nearby.start, nearby.end)).catch(() => []);
-          if (!valid()) break;
-          if (records.length && records.every(record => record?.zone === timeZone && activeIds(items).every(id => record.ids?.includes(id)) && Date.now() - record.saved < REFRESH_MS)) continue;
-          await fetchRange(nearby, items, colors, timeZone, valid).catch(() => {});
+      // The days drawn beside the screen, nearest first, so a scroll or a swipe finds them ready.
+      let near = false;
+      for (const nearby of beside(kept, bounds)) {
+        if (!valid()) break;
+        const records = await cache.read(keysBetween(nearby.start, nearby.end)).catch(() => []);
+        if (!valid()) break;
+        if (records.length && records.every(record => record?.zone === timeZone && activeIds(items).every(id => record.ids?.includes(id)) && Date.now() - record.saved < REFRESH_MS)) continue;
+        const result = await fetchRange(nearby, items, colors, timeZone, valid).catch(() => null);
+        if (!valid() || !result) continue;
+        for (const [key, events] of result.snapshot) {
+          near ||= JSON.stringify(groups.get(key) ?? []) !== JSON.stringify(events);
+          groups.set(key, events);
+          coverage.set(key, result.saved);
         }
       }
+      if (near && valid()) repaint();
     } catch (error) {
       if (!valid()) return;
       issue = error.message;
@@ -445,12 +510,16 @@ async function refresh(everything = false) {
   try { await promise; } finally { if (activeRefresh?.promise === promise) activeRefresh = null; }
 }
 
-function navigate(day, view = mode, rememberDay = true) {
+// `start` keeps a week's first day where a scroll left it.
+function navigate(day, view = mode, rememberDay = true, start = null) {
   const moves = view !== shown.mode && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  settle();
+  let next = start ? { start, end: addDays(start, 7) } : viewRange(view, day);
   if (scene) {
-    if (scene.views.some(({ mode }) => mode === view) && day === selected) leaving = { turn: true };
+    const back = scene.views.find(({ mode }) => mode === view);
+    if (back && day === selected) { leaving = { turn: true }; next = back.range; }
     else {
-      scene.next = () => navigate(day, view, rememberDay);
+      scene.next = () => navigate(day, view, rememberDay, start);
       scene.aim(scene.state.goal, .25);
       return;
     }
@@ -458,12 +527,84 @@ function navigate(day, view = mode, rememberDay = true) {
   selected = day;
   if (rememberDay) preferredDay = localDate(day).getDate();
   mode = view;
+  range = next;
   fresh = true;
   loadView();
 }
 function step(delta) {
   if (["month", "year"].includes(mode)) navigate(addMonths(selected, delta * (mode === "year" ? 12 : 1), preferredDay), mode, false);
-  else navigate(addDays(selected, delta * (mode === "week" ? 7 : 1)));
+  else if (mode === "week") navigate(addDays(selected, delta * 7), mode, true, addDays(range.start, delta * 7));
+  else navigate(addDays(selected, delta));
+}
+
+// ---- Week and Month scroll on, a row at a time ----
+// The chosen day stays where it is while the screen shows it. In Month it keeps to the month that fills the screen.
+function aim() {
+  const last = addDays(range.end, -1);
+  if (mode === "month") {
+    const days = keysBetween(range.start, range.end), counts = new Map();
+    for (const day of days) counts.set(day.slice(0, 7), (counts.get(day.slice(0, 7)) || 0) + 1);
+    const middle = days[Math.floor(days.length / 2)].slice(0, 7);
+    const main = [...counts].sort((a, b) => b[1] - a[1] || (b[0] === middle) - (a[0] === middle))[0][0];
+    const inMain = days.filter(day => day.startsWith(main));
+    const wish = selected.startsWith(main) ? selected : addMonths(main + "-01", 0, preferredDay);
+    selected = [inMain[0], wish, inMain.at(-1)].sort()[1];
+    return;
+  }
+  selected = [range.start, selected, last].sort()[1];
+}
+// Reads which rows the screen shows while it scrolls: the heading follows, and so does the gray of other months.
+function track() {
+  if (!rolling() || scene || !app.dataset.start) return;
+  const rows = rowsOf(), line = scroll.getBoundingClientRect().top + headHeight();
+  let low = 0, high = rows.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1, box = rows[middle].getBoundingClientRect();
+    if ((box.top + box.bottom) / 2 > line) high = middle; else low = middle + 1;
+  }
+  const start = rows[low] && rowDay(rows[low]);
+  if (!start || start === range.start) return;
+  const month = selected.slice(0, 7);
+  range = { start, end: addDays(start, span(range)) };
+  Object.assign(app.dataset, range);
+  aim();
+  if (mode === "month" && selected.slice(0, 7) !== month) {
+    for (const cell of app.querySelectorAll(".month-date")) cell.classList.toggle("outside", !cell.dataset.day.startsWith(selected.slice(0, 7)));
+  }
+  shown = { mode, selected };
+  renderHeading();
+  renderStatus();
+}
+function settle() {
+  clearTimeout(restTimer);
+  track();
+  moving = false;
+}
+function still() {
+  if (touching || !rolling()) return;
+  settle();
+  // Near the edge of what is drawn, the rows are drawn anew around the screen.
+  const room = Math.min(span({ start: drawn.start, end: range.start }), span({ start: range.end, end: drawn.end }));
+  if (room < MARGIN[mode] / 2) { loadView(); return; }
+  if (waiting) paint();
+  if (connected && navigator.onLine && Date.now() - Math.min(...validDays().map(key => coverage.get(key) || 0)) >= REFRESH_MS) refresh();
+}
+let ticking = false;
+scroll.addEventListener("scroll", () => {
+  if (!rolling() || scene) return;
+  moving = true;
+  clearTimeout(restTimer);
+  restTimer = setTimeout(still, 150);
+  if (!ticking) { ticking = true; requestAnimationFrame(() => { ticking = false; track(); }); }
+}, { passive: true });
+scroll.addEventListener("scrollend", () => { if (moving) still(); });
+
+// A tap on the title refreshes, in every view.
+async function refreshNow() {
+  if (!connected || manual) return;
+  manual = true;
+  renderStatus();
+  try { await refresh(true); } finally { manual = false; renderStatus(); }
 }
 
 function openSettings() {
@@ -531,7 +672,7 @@ function resume() {
   }
   if (currentZone !== zone()) { loadView(true); return; }
   if (connected && (issue || Date.now() - Math.min(...validDays().map(key => coverage.get(key) || 0)) >= REFRESH_MS)) refresh();
-  else { renderStatus(); if (dateKey() !== lastDay) paint(); }
+  else { renderStatus(); if (dateKey() !== lastDay) repaint(); }
   lastDay = dateKey();
 }
 
@@ -539,6 +680,7 @@ let lastDay = dateKey();
 $("previous").onclick = () => step(-1);
 $("next").onclick = () => step(1);
 $("today").onclick = () => navigate(dateKey());
+$("title").onclick = refreshNow;
 $("settings-button").onclick = openSettings;
 $("connect").onclick = openSettings;
 $("pair").onclick = () => {
@@ -557,23 +699,86 @@ for (const button of document.querySelectorAll("[data-mode]")) {
   button.onclick = () => navigate(selected, button.dataset.mode, false);
 }
 
-let gesture;
+// ---- In Day the page follows the finger sideways, and the day before or after comes in beside it ----
+function startSwipe() {
+  const today = dateKey(), days = [addDays(selected, -1), addDays(selected, 1)];
+  const events = eventsFor(connected ? drawn : { start: days[0], end: addDays(days[1], 1) });
+  const panes = days.map((day, index) => {
+    const pane = dayView({ selected: day, groups: events, today, onEvent: openEvent, loaded: coverage.has(day), preview: !connected });
+    pane.classList.add("swipe-page");
+    pane.style.top = `${scroll.scrollTop}px`;
+    pane.style.insetInlineStart = `${index ? 100 : -100}%`;
+    return pane;
+  });
+  app.classList.add("swiping");
+  app.append(...panes);
+  fitCalendar(app, scroll);
+  swipe = { panes, width: scroll.clientWidth };
+}
+function endSwipe() {
+  swipe?.panes.forEach(pane => pane.remove());
+  app.classList.remove("swiping");
+  app.style.transform = "";
+  swipe = null;
+}
+// A swipe past a third of the width, or a flick, turns the page. Anything less springs back.
+function letGo(dx, speed) {
+  const turn = Math.abs(dx) > swipe.width / 3 || Math.abs(speed) > .35 && Math.sign(speed) === Math.sign(dx) ? Math.sign(dx) : 0;
+  const goal = turn * swipe.width, quick = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  swipe.settling = true;
+  const motion = app.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${goal}px)` }],
+    { duration: quick ? 0 : Math.min(300, Math.max(140, Math.abs(goal - dx) / 1.5)), easing: "cubic-bezier(.25,.8,.35,1)", fill: "forwards" });
+  motion.finished.then(() => {
+    app.style.transform = `translateX(${goal}px)`;
+    motion.cancel();
+    // The page stays turned until the next day is drawn in its place.
+    if (turn) navigate(addDays(selected, -turn));
+    else endSwipe();
+  }, () => {});
+}
+
+let gesture, swiped = false;
 scroll.addEventListener("touchstart", event => {
+  touching = true;
+  swiped = false;
   const finger = event.touches[0];
-  gesture = event.touches.length === 1 ? { x: finger.clientX, y: finger.clientY } : null;
+  gesture = event.touches.length === 1 && !swipe ? { x: finger.clientX, y: finger.clientY, trail: [] } : null;
 }, { passive: true });
-scroll.addEventListener("touchcancel", () => { gesture = null; }, { passive: true });
-scroll.addEventListener("touchend", event => {
-  if (!gesture || mode !== "week") return;
-  const finger = event.changedTouches[0];
-  const dx = finger.clientX - gesture.x, dy = finger.clientY - gesture.y;
+scroll.addEventListener("touchmove", event => {
+  if (!gesture || mode !== "day" || scene) return;
+  const finger = event.touches[0], dx = finger.clientX - gesture.x, dy = finger.clientY - gesture.y;
+  if (!gesture.way) {
+    if (Math.hypot(dx, dy) < 10) return;
+    gesture.way = Math.abs(dx) > 1.2 * Math.abs(dy) ? "across" : "along";
+    if (gesture.way === "across") { startSwipe(); swiped = true; }
+  }
+  if (gesture.way !== "across" || !swipe) return;
+  event.preventDefault();
+  gesture.trail = [...gesture.trail.filter(([time]) => event.timeStamp - time < 100), [event.timeStamp, dx]];
+  app.style.transform = `translateX(${dx}px)`;
+}, { passive: false });
+function release(event) {
+  touching = false;
+  if (rolling()) { clearTimeout(restTimer); restTimer = setTimeout(still, 150); }
+  const finger = event.changedTouches[0], now = gesture;
   gesture = null;
-  if (Math.abs(dx) > 55 && Math.abs(dx) > 1.8 * Math.abs(dy)) {
+  if (!now || !finger) { if (swipe && !swipe.settling) letGo(0, 0); return; }
+  const dx = finger.clientX - now.x, dy = finger.clientY - now.y;
+  if (now.way === "across" && swipe && !swipe.settling) {
+    const [time, x] = now.trail[0] ?? [event.timeStamp, dx];
+    letGo(dx, (dx - x) / Math.max(16, event.timeStamp - time));
+    return;
+  }
+  if (mode === "week" && Math.abs(dx) > 55 && Math.abs(dx) > 1.8 * Math.abs(dy)) {
     event.preventDefault();
     step(dx > 0 ? -1 : 1);
   }
-}, { passive: false });
-new ResizeObserver(() => fitCalendar(app, scroll)).observe(scroll);
+}
+scroll.addEventListener("touchend", release, { passive: false });
+scroll.addEventListener("touchcancel", release, { passive: true });
+// A finger that turned a page does not also open the event it started on.
+scroll.addEventListener("click", event => { if (swiped) { event.stopPropagation(); event.preventDefault(); swiped = false; } }, true);
+new ResizeObserver(refit).observe(scroll);
 // The scene is drawn for 1 size, and a touch on the calendar need not wait for it.
 window.addEventListener("resize", arrive);
 scroll.addEventListener("pointerdown", arrive);

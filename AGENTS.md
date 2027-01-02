@@ -13,6 +13,7 @@
 - Settings chooses which calendars show, once for every device and the widget. The mini keeps the choice (`calendars.json`) and nothing of it goes to Google. A calendar never changed in gcal follows Google's checkbox. Appearance belongs to the device.
 - Details show a description as it was meant to look: text, plain formatting, lists and links, made anew from an allowlist (`describe`). Never put a description into the page as HTML. Anyone who sends an invitation writes it.
 - Compact views drop an opening "The", "Stay at" or "Reservation at". Day, details and accessible names keep the whole title.
+- Week and Month scroll on and come to rest on a whole row, with their labels on top. The 7 days on screen fill it: a fuller day keeps the height it needs and the others share the rest. The title follows the screen. In Month it names the month that fills most of it, and the dates of other months are gray. The arrows still move by a whole week or month. Day follows the finger sideways to the day before or after. A tap on the title refreshes, because a page without a top has no pull.
 
 ## Design
 
